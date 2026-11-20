@@ -233,7 +233,16 @@ When new visual styles are needed:
 
 ## Documentation
 
-Documentation is part of the deliverable, not a follow-up task. Any change to a user-facing or operator-facing feature is incomplete until the matching doc (and any screenshot it shows) reflects the new behavior — do this in the same response/commit as the code change, not as a separate pass.
+Documentation is a **deferred** step, done on request — NOT in the same response as the code change. I test features locally before they are final, so docs and screenshots written alongside the code are usually wasted work and slow the loop down.
+
+While implementing a change:
+
+- Do NOT open, edit, create or regenerate anything under `docs/` (including `docs/screens/`).
+- Do NOT start the app or drive browser automation to capture a screenshot.
+- Instead, end the response with one short line of **doc debt**: which doc files and which screenshots the change will need. That is the whole documentation obligation at this stage.
+- A pending doc update never makes a code change "incomplete" — code + unit tests is the definition of done until I say otherwise.
+
+Do the full documentation pass only when I explicitly ask for it — e.g. "update the docs", "I'm done testing", "ready to commit", "open the MR" — or when I ask for a commit or merge request on a feature I have finished testing. In that pass the rules below are mandatory and apply in full, including the screenshots.
 
 | Area | Doc file |
 |------|----------|
@@ -257,28 +266,30 @@ Documentation is part of the deliverable, not a follow-up task. Any change to a 
 
 This table lists current mappings but is not exhaustive — if a doc file exists in `docs/` for the area you're touching and isn't listed, update it too rather than skipping documentation because the table doesn't name it.
 
+Once I have asked for the documentation pass:
+
 - **New feature**: Add a short section or bullet describing the feature and how to use it.
 - **Changed behavior**: Update existing text, steps, or checklists to match current behavior — stale steps (e.g. a form field that no longer exists, a renamed button) are a doc bug, not a minor detail.
-- **UI changes**: Required, not optional — if a change alters what a documented screen looks like (new/removed/renamed fields, buttons, copy, layout), replace the screenshot in `docs/screens/` so it matches. Do not leave a doc showing a stale UI.
+- **UI changes**: Required in that pass, never before it — if a change alters what a documented screen looks like (new/removed/renamed fields, buttons, copy, layout), replace the screenshot in `docs/screens/` so it matches. Do not leave a doc showing a stale UI.
   - Reuse the existing filename when updating a screenshot for a screen that's already documented — this keeps the markdown reference unchanged.
   - For a brand-new screen or flow, add a new, descriptively-named file to `docs/screens/` and reference it.
-  - If you can run the app (`make dev`) and drive it with browser automation, capture the actual updated screen rather than leaving the old image in place or skipping the update.
+  - In that pass only, if you can run the app (`make dev`) and drive it with browser automation, capture the actual updated screen rather than leaving the old image in place or skipping the update.
 - Docs use MkDocs (Markdown). Reference screenshots as `![Alt](screens/filename.png)`, optionally with an attr_list size hint matching the surrounding doc's convention, e.g. `![Alt](screens/filename.png){width=700}`.
 
 When adding a new cloud provider or DNS provider, document its required credential fields and any setup steps in the relevant provider doc.
 
-If the user explicitly asks not to touch docs, skip documentation updates for that change.
+If the user explicitly asks not to touch docs, skip documentation updates for that change entirely — no doc-debt line needed either.
 
 ## Agent routing
 
 Delegate to this project's subagents in `.claude/agents/` without being asked. This is a standing request, so it overrides the default of not spawning agents unprompted.
 
 - Broad codebase searches (more than a couple of lookups) -> `code-scout`
-- After implementing a feature or fix, its tests and docs -> `test-and-docs`
+- After implementing a feature or fix, its unit tests -> `test-and-docs` (tests only; tell it explicitly NOT to touch `docs/`). Call it again for the docs *after* I have asked for the documentation pass.
 - Before any infrastructure change (Pulumi programs, cloud provisioning, Kubernetes, ingress, cert-manager, DNS), and to diagnose a failed deploy or destroy -> `infra-architect`
 - New or changed screens, forms, templates, HTMX interactions or CSS -> `ui-htmx`
 - Before commit or merge, when a change touches handlers, auth flows, templates, credential handling or dependencies -> `security-reviewer`
-- Running the Playwright suite, or retaking documentation screenshots after a documented screen changed -> `e2e-runner`
+- Running the Playwright suite, or retaking documentation screenshots -> `e2e-runner`, only when I ask for it (screenshots belong to the deferred documentation pass, never to the implementation response)
 - Committing, branching, pushing or opening a merge request, only once I have asked for that operation -> `git-ops`. Pass it the intent of the change and the attribution trailers to append.
 
 The other agents in `.claude/agents/` (`go-backend`, `guardrails-checker`, `kube-workspace-ops`, `penetration-tester`) apply per their own descriptions.

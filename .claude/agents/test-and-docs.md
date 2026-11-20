@@ -20,6 +20,7 @@ Tests:
 - Run `make test-backend`. If the code under test is concurrent, also run `make test-race`.
 
 Docs:
+- Only do the docs part if your caller explicitly asked for documentation. Docs are a deferred pass in this project (see CLAUDE.md's Documentation section): if the request is about tests, leave `docs/` untouched and say so in your report.
 - Find the doc file for the area in the table in CLAUDE.md; if another file in `docs/` covers it, update that too.
 - Update steps, field names and button labels to match current behaviour. A stale step is a bug.
 - Reference screenshots as `![Alt](screens/filename.png)`. You cannot capture screenshots: if the change alters a documented screen, list which files in `docs/screens/` need replacing.
