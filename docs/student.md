@@ -103,6 +103,16 @@ If the template has a slides link, the **Access Environment** step also shows a 
 
 ![My workspaces](screens/workspace-data.png){width=75%}
 
+### Filter by template
+
+When your workspaces come from more than one template, a row of chips sits above the list: **All**, then one chip per template, each with the number of workspaces behind it. Click a chip to list only the workspaces from that template, and **All** to bring the rest back. The count next to the page title follows along, reading for example *"2 of 7 workspaces"* while a chip is selected.
+
+The row only appears when there is a choice to make — if every workspace you have comes from the same template, there is nothing to filter and the chips are left out. If you delete the last workspace from the template you were filtering by, the list goes back to showing all of them.
+
+### Paging through a long list
+
+The list shows ten workspaces at a time. Past that, a pager at the bottom gives you **Previous** and **Next** and says which workspaces you are looking at — *"Showing 1–10 of 23"*. Choosing a template chip takes you back to the first page. With ten workspaces or fewer there is no pager at all.
+
 ### Find your workspaces on another device
 
 Your workspaces follow your login, not your browser. Nothing is stored on your laptop: sign in to the student portal from another computer with the **same email** (or the same Microsoft, GitHub or GitLab account) and **My workspaces** lists the same workspaces, ready to open.
@@ -180,7 +190,7 @@ What does not survive a pause is anything that was *running*: open terminals and
 ### Managing workspaces
 
 * **Delete workspace** (at the bottom of an expanded card) — Delete a single workspace. It is removed from the lab (its environment is shut down and deleted) and from your list.
-* **Delete all** (next to the page title) — Delete all your workspaces at once, in the same way.
+* **Delete all** (next to the page title) — Delete all your workspaces at once, in the same way. It means *all* of them, including any a template filter is currently hiding: when some are filtered out of view, the confirmation says how many are going and how many of those you cannot see.
 
 Both ask you to confirm first.
 
