@@ -384,12 +384,20 @@ func TestPortalRuntime_ReportHelpRequest_ContextDone(t *testing.T) {
 func TestPortalRuntime_ReapplyLocalHelp(t *testing.T) {
 	t.Parallel()
 
-	now := time.Now()
-	raised := HelpRequest{ID: "r1", At: now.Add(-time.Minute), Student: "alice@example.com", Message: "stuck", Status: HelpStatusWaiting}
+	// reapplyLocalHelp reads the clock itself, so every fixture below is stamped
+	// inside the subtest that uses it rather than from a single `now` out here.
+	// Parallel subtests only start once this function has returned, and then queue
+	// for a -parallel slot: under -race that wait runs into minutes, long enough
+	// for a request pinned out here to age past localHelpGrace before it is
+	// asserted on.
+	raisedAgo := func(age time.Duration) HelpRequest {
+		return HelpRequest{ID: "r1", At: time.Now().Add(-age), Student: "alice@example.com", Message: "stuck", Status: HelpStatusWaiting}
+	}
 
 	t.Run("survives a sync that does not carry it", func(t *testing.T) {
 		t.Parallel()
 		h, p := newTestPortal(t, newFakePortalBackend(), portalTestState())
+		raised := raisedAgo(time.Minute)
 		p.localHelp[raised.ID] = raised
 
 		// A sync overwrites the queue, then the runtime puts the request back.
@@ -407,6 +415,7 @@ func TestPortalRuntime_ReapplyLocalHelp(t *testing.T) {
 	t.Run("is dropped once seen in a synced state", func(t *testing.T) {
 		t.Parallel()
 		_, p := newTestPortal(t, newFakePortalBackend(), portalTestState())
+		raised := raisedAgo(time.Minute)
 		p.localHelp[raised.ID] = raised
 
 		synced := raised
@@ -426,6 +435,7 @@ func TestPortalRuntime_ReapplyLocalHelp(t *testing.T) {
 	t.Run("an admin resolving it clears it for good", func(t *testing.T) {
 		t.Parallel()
 		_, p := newTestPortal(t, newFakePortalBackend(), portalTestState())
+		raised := raisedAgo(time.Minute)
 		p.localHelp[raised.ID] = raised
 
 		// First sync: the admin holds it.
@@ -447,8 +457,7 @@ func TestPortalRuntime_ReapplyLocalHelp(t *testing.T) {
 	t.Run("is given up on past the grace period", func(t *testing.T) {
 		t.Parallel()
 		_, p := newTestPortal(t, newFakePortalBackend(), portalTestState())
-		neglected := raised
-		neglected.At = now.Add(-localHelpGrace - time.Second)
+		neglected := raisedAgo(localHelpGrace + time.Second)
 		p.localHelp[neglected.ID] = neglected
 
 		state := portalTestState()
@@ -462,8 +471,7 @@ func TestPortalRuntime_ReapplyLocalHelp(t *testing.T) {
 	t.Run("one just inside the grace period is kept", func(t *testing.T) {
 		t.Parallel()
 		_, p := newTestPortal(t, newFakePortalBackend(), portalTestState())
-		fresh := raised
-		fresh.At = now.Add(-localHelpGrace + time.Minute)
+		fresh := raisedAgo(localHelpGrace - time.Minute)
 		p.localHelp[fresh.ID] = fresh
 
 		state := portalTestState()
@@ -478,7 +486,7 @@ func TestPortalRuntime_ReapplyLocalHelp(t *testing.T) {
 		t.Parallel()
 		_, p := newTestPortal(t, newFakePortalBackend(), portalTestState())
 		state := portalTestState()
-		state.HelpRequests = []HelpRequest{raised}
+		state.HelpRequests = []HelpRequest{raisedAgo(time.Minute)}
 		p.jobManager.setPortalJob(state)
 		p.reapplyLocalHelp(state)
 		assert.Len(t, storedHelpRequests(t, p.jobManager, "job-lab"), 1)
@@ -487,7 +495,8 @@ func TestPortalRuntime_ReapplyLocalHelp(t *testing.T) {
 	t.Run("a mix: held ones go, the uncollected one stays", func(t *testing.T) {
 		t.Parallel()
 		_, p := newTestPortal(t, newFakePortalBackend(), portalTestState())
-		other := HelpRequest{ID: "r2", At: now.Add(-30 * time.Second), Student: "bob@example.com", Status: HelpStatusWaiting}
+		raised := raisedAgo(time.Minute)
+		other := HelpRequest{ID: "r2", At: time.Now().Add(-30 * time.Second), Student: "bob@example.com", Status: HelpStatusWaiting}
 		p.localHelp[raised.ID] = raised
 		p.localHelp[other.ID] = other
 
