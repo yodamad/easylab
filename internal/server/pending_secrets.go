@@ -263,6 +263,12 @@ func referencedCredentialNames(templates []WorkspaceTemplate) []string {
 		if t.Devcontainer != nil {
 			add(t.Devcontainer.RegistryAuthSecret)
 		}
+		// A deck's own credential, when it does not share the template's. Missing it
+		// here is silent: the clone fails inside the pod and nothing asks the admin
+		// for the token.
+		if t.Slides != nil {
+			add(t.Slides.AuthSecret)
+		}
 	}
 	return out
 }
@@ -278,8 +284,9 @@ type referencedCredential struct {
 
 // referencedCredentials lists the distinct credentials a lab's templates name,
 // each tagged with the kind of the field that referenced it. A name referenced as
-// both git and registry keeps its first (git) classification — an ambiguity not
-// worth a UI for; the admin can pick the right type when re-entering.
+// both git and registry keeps whichever classification is seen first, which
+// depends on the order of the fields read below — an ambiguity not worth a UI for;
+// the admin can pick the right type when re-entering.
 func referencedCredentials(templates []WorkspaceTemplate) []referencedCredential {
 	seen := make(map[string]bool)
 	var out []referencedCredential
@@ -297,6 +304,11 @@ func referencedCredentials(templates []WorkspaceTemplate) []referencedCredential
 		}
 		if t.Devcontainer != nil {
 			add(t.Devcontainer.RegistryAuthSecret, workspace.AuthSecretRegistry)
+		}
+		// A deck is cloned from git, so its credential is a git one — which is what
+		// makes the recreate prompt ask for the right kind of token.
+		if t.Slides != nil {
+			add(t.Slides.AuthSecret, workspace.AuthSecretGit)
 		}
 	}
 	return out

@@ -170,6 +170,34 @@ func TestReferencedCredentialNames(t *testing.T) {
 	assert.Equal(t, []string{"gitcred", "regcred", "shared", "cachecred"}, referencedCredentialNames(templates))
 }
 
+// A deck's own credential is a credential the lab references like any other: miss
+// it here and a recreated lab never prompts for it, pendingCredentialNames never
+// reports it missing, and promote never warns the target lab lacks it — the only
+// symptom being a deck stuck in a failed clone with nothing said to the admin.
+func TestReferencedCredentialNames_IncludesADecksOwnSecret(t *testing.T) {
+	t.Parallel()
+
+	templates := []WorkspaceTemplate{
+		{Name: "a", Slides: &SlidesConfig{Repo: "https://gitlab.com/me/talk.git", AuthSecret: "deckcred"}},
+		// A deck falling back to the template's git credential adds nothing new.
+		{Name: "b", GitAuthSecret: "gitcred", Slides: &SlidesConfig{Repo: "https://gitlab.com/me/other.git"}},
+	}
+	assert.Equal(t, []string{"deckcred", "gitcred"}, referencedCredentialNames(templates))
+	assert.Equal(t, []string{"deckcred"}, pendingCredentialNames([]workspace.AuthSecret{{Name: "gitcred"}}, templates))
+}
+
+// And it is a git credential, so the recreate prompt asks for the right type.
+func TestReferencedCredentials_ADecksSecretIsAGitCredential(t *testing.T) {
+	t.Parallel()
+
+	templates := []WorkspaceTemplate{
+		{Name: "a", Slides: &SlidesConfig{Repo: "https://gitlab.com/me/talk.git", AuthSecret: "deckcred"}},
+	}
+	assert.Equal(t, []referencedCredential{
+		{Name: "deckcred", Kind: workspace.AuthSecretGit},
+	}, referencedCredentials(templates))
+}
+
 func TestPendingCredentialNames(t *testing.T) {
 	t.Parallel()
 

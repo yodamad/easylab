@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -130,10 +131,15 @@ type WorkspaceTemplate struct {
 	// ResourceLink is an optional http(s) URL to the template's slides or
 	// website, shown to students on the portal next to the template.
 	ResourceLink string `json:"resource_link,omitempty"`
-	Image        string `json:"image,omitempty"`
-	GitRepo      string `json:"git_repo,omitempty"`
-	GitBranch    string `json:"git_branch,omitempty"`
-	GitFolder    string `json:"git_folder,omitempty"`
+	// Slides builds a SliDesk deck from a git repo and serves it in the lab's own
+	// cluster, instead of the workshop author hosting it themselves and pasting
+	// the address into ResourceLink. When it is set and the deck is up, the
+	// template's effective resource link is that URL — see EffectiveResourceLink.
+	Slides    *SlidesConfig `json:"slides,omitempty"`
+	Image     string        `json:"image,omitempty"`
+	GitRepo   string        `json:"git_repo,omitempty"`
+	GitBranch string        `json:"git_branch,omitempty"`
+	GitFolder string        `json:"git_folder,omitempty"`
 	// GitShallow clones GitRepo with --depth 1: only the tip commit, so a large
 	// workshop repo is ready much sooner, at the cost of the student having no git
 	// history (no log, blame or checkout of older commits). Opt-in for that reason.
@@ -290,6 +296,55 @@ type DevcontainerConfig struct {
 	// workspace namespace, used to clone a private ConfigRepo over HTTPS — like
 	// GitAuthSecret, but for ConfigRepo. Ignored when ConfigRepo is empty.
 	ConfigAuthSecret string `json:"config_auth_secret,omitempty"`
+}
+
+// SlidesConfig points a workspace template at a git repository holding a SliDesk
+// deck (https://slidesk.dev). EasyLab clones it in the lab's cluster, exports it
+// with `slidesk save`, and serves the static result at slides-<template>.<domain>.
+//
+// It is deliberately separate from ResourceLink rather than overwriting it: the
+// admin's own pasted link stays exactly what they typed, so the templates YAML
+// still round-trips, and URL is output the admin cannot set.
+type SlidesConfig struct {
+	// Repo is cloned inside the lab's cluster, not by the EasyLab server, so it
+	// follows the same rules as GitRepo — ssh:// included — and is validated with
+	// validateURL rather than the hardened validateServerFetchURL.
+	Repo string `json:"repo,omitempty"`
+	// Branch clones a single branch. Default branch when unset.
+	Branch string `json:"branch,omitempty"`
+	// Folder is the talk directory inside the repo: the one holding main.sdf or
+	// main.md. Repo root when empty.
+	Folder string `json:"folder,omitempty"`
+	// AuthSecret names an existing kubernetes.io/basic-auth Secret in the
+	// workspace namespace, used to clone a private Repo over HTTPS — like
+	// GitAuthSecret, which it falls back to when empty.
+	AuthSecret string `json:"auth_secret,omitempty"`
+	// URL is where the built deck is served, filled in by EasyLab once it is up.
+	// Output, not input: the templates YAML rejects an admin-supplied value.
+	URL string `json:"url,omitempty"`
+}
+
+// EffectiveResourceLink returns the link students should be shown for this
+// template: the admin's own pasted ResourceLink when there is one, else the URL of
+// the deck EasyLab built for it. Precedence runs that way round because a pasted
+// link is an explicit override of whatever EasyLab would have worked out.
+//
+// Every student-facing surface reads this rather than ResourceLink directly, which
+// is what lets a built deck light up the existing "Slides" row, "Open slides"
+// button and in-IDE item with no UI of its own.
+func (t WorkspaceTemplate) EffectiveResourceLink() string {
+	if link := strings.TrimSpace(t.ResourceLink); link != "" {
+		return link
+	}
+	if t.Slides != nil {
+		return strings.TrimSpace(t.Slides.URL)
+	}
+	return ""
+}
+
+// HasSlides reports whether this template asks EasyLab to build a deck for it.
+func (t WorkspaceTemplate) HasSlides() bool {
+	return t.Slides != nil && strings.TrimSpace(t.Slides.Repo) != ""
 }
 
 // BakedImage is a devcontainer template's most recent successful pre-bake — see

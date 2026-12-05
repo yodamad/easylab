@@ -598,3 +598,88 @@ type PortalRuntime interface {
 	// keyed by record ID.
 	AppendPortalOutbox(ctx context.Context, labID string, records map[string]string) error
 }
+
+// SlidesSpec describes one workspace template's SliDesk deck: the repo it is
+// built from, and how the built site is exposed. The routing block means exactly
+// what it does on Spec and PortalSpec.
+//
+// Unlike a bake, this is not a build whose product is pushed somewhere: the clone
+// and the build are init containers of the very pod that serves the result, so the
+// spec carries no destination at all.
+type SlidesSpec struct {
+	LabID string
+	// Template is the WorkspaceTemplate this deck belongs to. It is part of the
+	// host, so two templates in one lab get two separate decks.
+	Template string
+	// Repo is cloned in-cluster, so an ssh:// remote is legitimate here — the
+	// hardened server-fetch validator deliberately does not apply to it.
+	Repo, Branch string
+	// Folder is the talk directory inside the repo: the one holding main.sdf or
+	// main.md. Repo root when empty.
+	Folder string
+	// AuthSecret names a kubernetes.io/basic-auth Secret used to clone a private
+	// Repo over HTTPS, exactly like Spec.GitAuthSecret. It is read by the clone
+	// init container only, never by a container a student has a shell in.
+	AuthSecret string
+	// Domain, WildcardTLSSecret and ClusterIssuer expose the deck the same way a
+	// workspace is exposed: on "slides-{Template}.{Domain}" with the lab's
+	// wildcard certificate when it has one, else a per-host certificate. An empty
+	// Domain falls back to the backend's own routing (nip.io over plain HTTP).
+	Domain            string
+	WildcardTLSSecret string
+	ClusterIssuer     string
+	// IngressClass, IngressNamespace and IngressService mean the same as on Spec:
+	// which controller serves the deck's Ingress, and where that controller lives.
+	IngressClass     string
+	IngressNamespace string
+	IngressService   string
+}
+
+// SlidesState reports where a deck's build has got to. It mirrors BakeState, and
+// for the same reason: the admin UI has to tell "still building" apart from
+// "built" and "broken" while it polls.
+type SlidesState string
+
+const (
+	// SlidesStateNone means nothing is deployed for this template.
+	SlidesStateNone SlidesState = ""
+	// SlidesStateBuilding means the pod exists but its clone/build init
+	// containers have not finished, so nothing is served yet.
+	SlidesStateBuilding SlidesState = "building"
+	// SlidesStateReady means the deck is built and served.
+	SlidesStateReady SlidesState = "ready"
+	// SlidesStateFailed means the clone or the build failed.
+	SlidesStateFailed SlidesState = "failed"
+)
+
+// SlidesStatus reports what is deployed for one template's deck.
+type SlidesStatus struct {
+	State SlidesState `json:"state"`
+	URL   string      `json:"url,omitempty"`
+	// Error carries the build's own failure reason when State is
+	// SlidesStateFailed — a container's termination message or waiting reason,
+	// which is what tells an admin their repo has no main.sdf in it.
+	Error string `json:"error,omitempty"`
+}
+
+// SlidesDeployer is implemented by backends that can build a workspace
+// template's SliDesk deck from git and serve it inside the lab's own cluster.
+// Optional and deliberately separate from Backend, like PortalDeployer above —
+// callers type-assert for it.
+type SlidesDeployer interface {
+	// EnsureSlides creates or updates (idempotently) the Deployment, Service and
+	// Ingress that build and serve spec's deck, and returns its public URL ("" when
+	// it is reachable only in-cluster). Changing the repo, branch or folder rolls
+	// the pod, which is what rebuilds the deck.
+	EnsureSlides(ctx context.Context, spec SlidesSpec) (url string, err error)
+	// RemoveSlides deletes everything EnsureSlides created for labID/template;
+	// absent is not an error.
+	RemoveSlides(ctx context.Context, labID, template string) error
+	// PruneSlides removes every deck of labID whose template is not in keep. It is
+	// what takes a deck down when its template stops declaring one or is deleted
+	// from the lab outright — neither of which the caller can express through
+	// RemoveSlides, since it no longer has the template to name.
+	PruneSlides(ctx context.Context, labID string, keep []string) error
+	// SlidesStatus reports the current state of labID/template's deck.
+	SlidesStatus(ctx context.Context, labID, template string) (SlidesStatus, error)
+}

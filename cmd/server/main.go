@@ -790,6 +790,7 @@ const (
 	routeTryTemplate
 	routeBakeTemplate
 	routeBakeTemplateStatus
+	routeSlidesStatus
 	routeLabEndpointInfo
 	routeKubeconfig
 	routeRecreateCredentials
@@ -874,6 +875,8 @@ func resolveLabRoute(path, method, format string) labRoute {
 		return routeBakeTemplateStatus
 	case strings.HasSuffix(path, "/bake") && method == http.MethodPost:
 		return routeBakeTemplate
+	case strings.HasSuffix(path, "/slides-status") && method == http.MethodGet:
+		return routeSlidesStatus
 	case strings.HasSuffix(path, "/recreate-credentials") && method == http.MethodGet:
 		return routeRecreateCredentials
 	case strings.HasSuffix(path, "/endpoint-info") && method == http.MethodGet:
@@ -950,6 +953,8 @@ func labRequestRouter(h *server.Handler) http.HandlerFunc {
 			h.BakeTemplate(w, r)
 		case routeBakeTemplateStatus:
 			h.BakeTemplateStatus(w, r)
+		case routeSlidesStatus:
+			h.SlidesStatus(w, r)
 		case routeRecreateCredentials:
 			h.ServeRecreateCredentials(w, r)
 		case routeLabEndpointInfo:

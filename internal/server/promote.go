@@ -106,6 +106,16 @@ func (h *Handler) PromoteTemplate(w http.ResponseWriter, r *http.Request) {
 		h.renderHTMLError(w, "Cannot Promote", "This template could not be copied.")
 		return
 	}
+	// Where the source lab serves this template's deck is not part of the
+	// definition being copied: the address is derived from the template name and
+	// the *lab's* domain, so the target lab will serve its own. Carrying it over
+	// would both fail validateWorkspaceTemplates, which refuses a slides.url it did
+	// not write, and point the target's students at the source lab's deck until a
+	// reconcile there overwrote it. The repo and folder do travel, as the rest of
+	// the definition does.
+	if promoted.Slides != nil {
+		promoted.Slides.URL = ""
+	}
 
 	targetID := strings.TrimSpace(getFormValue(r, "target_lab_id"))
 	if targetID == "" {
@@ -170,6 +180,10 @@ func (h *Handler) PromoteTemplate(w http.ResponseWriter, r *http.Request) {
 	}()
 	// Start pulling the promoted template's images onto the target's nodes now.
 	go h.reconcilePrepull(targetID)
+	// And build the promoted deck on the target now, for the same reason: its
+	// Slides row appears on the target's detail page immediately, so waiting for
+	// the cleanup tick would leave it polling an empty build for minutes.
+	go h.reconcileSlides(targetID)
 
 	detail := fmt.Sprintf("%s from lab %s", promoted.Name, sourceID)
 	if promoted.Name != templateName {

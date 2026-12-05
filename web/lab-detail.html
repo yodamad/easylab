@@ -321,6 +321,13 @@
                                 <div id="bake-status-{{.Name}}" class="template-bake-status" hx-get="/api/labs/{{$ws.LabID}}/templates/{{.Name}}/bake-status" hx-trigger="load" hx-swap="innerHTML"></div>
                             </div>
                             {{end}}
+                            {{if .HasSlides}}
+                            <div class="template-slides-row">
+                                <span class="template-slides-label">Slides</span>
+                                {{if .SlidesRepo}}<span class="template-slides-repo">{{.SlidesRepo}}</span>{{end}}
+                                <div id="slides-status-{{.Name}}" class="template-slides-status" hx-get="/api/labs/{{$ws.LabID}}/templates/{{.Name}}/slides-status" hx-trigger="load" hx-swap="innerHTML"></div>
+                            </div>
+                            {{end}}
                             {{if .Draft}}
                             <p class="template-draft-note">No student can see this template yet. Try it on this lab's cluster, then publish it once it works.</p>
                             {{else if .Disabled}}

@@ -96,6 +96,15 @@ workspace_templates:
     #                                             # instead of git_repo; dir is then relative to it
     #   config_branch: main
     #   config_auth_secret: gitcred              # basic-auth Secret for a private config_repo
+    # slides:                                    # build a SliDesk deck and serve it in the lab
+    #   repo: https://gitlab.com/org/talk.git    # REQUIRED — the repo holding the deck
+    #   branch: main
+    #   folder: talks/intro                      # dir holding main.sdf / main.md; repo root if unset
+    #   auth_secret: gitcred                     # basic-auth Secret for a private repo;
+    #                                             # falls back to git_auth_secret
+    #                                             # the built deck is served at
+    #                                             # slides-<template>.<lab domain> and becomes the
+    #                                             # template's slides link unless resource_link is set
 `
 
 // workspaceTemplatesDoc is the YAML document admins edit. It carries no yaml
@@ -160,7 +169,7 @@ func normalizeIDE(templates []WorkspaceTemplate) {
 // marshalWorkspaceTemplatesYAML renders templates back to the editor's document
 // shape, for seeding from the wizard and for exporting an existing lab.
 func marshalWorkspaceTemplatesYAML(templates []WorkspaceTemplate) (string, error) {
-	encoded, err := json.Marshal(workspaceTemplatesDoc{WorkspaceTemplates: templates})
+	encoded, err := json.Marshal(workspaceTemplatesDoc{WorkspaceTemplates: exportableTemplates(templates)})
 	if err != nil {
 		return "", fmt.Errorf("failed to encode workspace templates: %w", err)
 	}
@@ -182,6 +191,33 @@ func marshalWorkspaceTemplatesYAML(templates []WorkspaceTemplate) (string, error
 		return "", fmt.Errorf("failed to render YAML: %w", err)
 	}
 	return buf.String(), nil
+}
+
+// exportableTemplates strips the fields EasyLab fills in itself, so the document
+// an admin is handed is one they can edit and paste straight back. Today that is
+// just slides.url: parseWorkspaceTemplatesYAML rejects it, following this file's
+// rule that dead config is refused rather than ignored — which would make an
+// unedited export of a lab with a built deck fail to re-import.
+func exportableTemplates(templates []WorkspaceTemplate) []WorkspaceTemplate {
+	// nil in, nil out: an empty slice would marshal as "[]" where the existing
+	// export emits "null", which is a visible change to a document admins read.
+	if templates == nil {
+		return nil
+	}
+	// Slides is deep-copied because it is a pointer into the live LabConfig, so
+	// clearing the field in place would wipe the lab's own record of where its deck
+	// is served. Clearing a second field here would need its own copy first.
+	out := make([]WorkspaceTemplate, len(templates))
+	copy(out, templates)
+	for i := range out {
+		if out[i].Slides == nil {
+			continue
+		}
+		slides := *out[i].Slides
+		slides.URL = ""
+		out[i].Slides = &slides
+	}
+	return out
 }
 
 // jsonToYAMLNode converts JSON into a YAML node tree, keeping the key order
@@ -320,6 +356,52 @@ func validateWorkspaceTemplates(templates []WorkspaceTemplate) error {
 		}
 		if err := validateDevcontainer(where, t); err != nil {
 			return err
+		}
+		if err := validateSlides(where, t); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateSlides checks a template's SliDesk block. The repo goes through
+// validateURL, not validateServerFetchURL: the clone runs in an init container in
+// the lab's own cluster, exactly like git_repo, so an ssh:// remote and a
+// private-network git host are both legitimate here.
+func validateSlides(where string, t WorkspaceTemplate) error {
+	if t.Slides == nil {
+		return nil
+	}
+	s := t.Slides
+
+	if strings.TrimSpace(s.Repo) == "" {
+		return fmt.Errorf("%s: slides.repo is required when a slides block is present — remove the block, or give the git repository holding the deck", where)
+	}
+	if !validateURL(s.Repo) {
+		return fmt.Errorf("%s: slides.repo %q is not a valid URL", where, s.Repo)
+	}
+	// URL is where EasyLab publishes the built deck. Accepting one from the admin
+	// would let the templates YAML claim a deck exists at an address EasyLab never
+	// served — and the next reconcile would overwrite it anyway.
+	if strings.TrimSpace(s.URL) != "" {
+		return fmt.Errorf("%s: slides.url is filled in by EasyLab once the deck is built and cannot be set here — use resource_link to point at slides you host yourself", where)
+	}
+	if folder := strings.TrimSpace(s.Folder); folder != "" {
+		if strings.HasPrefix(folder, "/") {
+			return fmt.Errorf("%s: slides.folder %q must be relative to the repository root", where, s.Folder)
+		}
+		for _, part := range strings.Split(folder, "/") {
+			if part == ".." {
+				return fmt.Errorf("%s: slides.folder %q must stay inside the repository", where, s.Folder)
+			}
+		}
+	}
+	// Same rule as git_auth_secret: the credentials are basic auth, which only an
+	// HTTP(S) remote sends. Over ssh the secret would be mounted, ignored, and the
+	// clone would fail on the key instead — a confusing way to learn it did nothing.
+	if strings.TrimSpace(s.AuthSecret) != "" {
+		if u, err := url.Parse(strings.TrimSpace(s.Repo)); err == nil && u.Scheme != "http" && u.Scheme != "https" {
+			return fmt.Errorf("%s: slides.auth_secret needs an http(s) slides.repo — %q uses %q, which does not authenticate with a username and password", where, s.Repo, u.Scheme)
 		}
 	}
 	return nil
@@ -490,14 +572,21 @@ func gitCredentialWarnings(templates []WorkspaceTemplate) []devcontainer.Warning
 		if t.Devcontainer != nil {
 			configRepo = t.Devcontainer.ConfigRepo
 		}
-		urls := map[string]string{"git_repo": t.GitRepo, "dotfiles_repo": t.DotfilesRepo, "devcontainer.config_repo": configRepo}
+		slidesRepo := ""
+		if t.Slides != nil {
+			slidesRepo = t.Slides.Repo
+		}
+		urls := map[string]string{"git_repo": t.GitRepo, "dotfiles_repo": t.DotfilesRepo, "devcontainer.config_repo": configRepo, "slides.repo": slidesRepo}
 		for key, raw := range urls {
 			if !urlEmbedsCredential(raw) {
 				continue
 			}
 			authField := "git_auth_secret"
-			if key == "devcontainer.config_repo" {
+			switch key {
+			case "devcontainer.config_repo":
 				authField = "devcontainer.config_auth_secret"
+			case "slides.repo":
+				authField = "slides.auth_secret"
 			}
 			out = append(out, devcontainer.Warning{
 				Key: key,
@@ -519,6 +608,13 @@ func gitCredentialWarnings(templates []WorkspaceTemplate) []devcontainer.Warning
 					out = append(out, devcontainer.Warning{
 						Key:     "devcontainer.config_auth_secret",
 						Message: fmt.Sprintf("%s: devcontainer.config_auth_secret is ignored — the config_repo URL carries its own credential, which git uses in preference.", where),
+					})
+				}
+			case "slides.repo":
+				if t.Slides != nil && strings.TrimSpace(t.Slides.AuthSecret) != "" {
+					out = append(out, devcontainer.Warning{
+						Key:     "slides.auth_secret",
+						Message: fmt.Sprintf("%s: slides.auth_secret is ignored — the slides.repo URL carries its own credential, which git uses in preference.", where),
 					})
 				}
 			}
