@@ -8023,6 +8023,58 @@ details[open] > .secrets-summary::after {
     font-size: 0.75rem;
 }
 
+/* The deck row sits under the bake row and reads the same way: a label, where it
+   is built from, then the polled status badge. It wraps rather than truncating,
+   because the built URL is the thing the admin came to the page to copy. */
+.template-slides-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--border);
+}
+
+.template-slides-label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-light);
+}
+
+.template-slides-repo {
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.75rem;
+    color: var(--text-light);
+    overflow-wrap: anywhere;
+}
+
+.template-slides-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    min-width: 0;
+}
+
+.template-slides-status .status-badge {
+    margin-bottom: 0;
+    padding: 0.2rem 0.55rem;
+    font-size: 0.75rem;
+}
+
+.template-slides-status a {
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+}
+
+.template-slides-status .error-message {
+    flex-basis: 100%;
+    margin: 0.25rem 0 0;
+    font-size: 0.75rem;
+}
+
 .template-status-info {
     display: flex;
     flex-direction: column;

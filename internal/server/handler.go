@@ -162,6 +162,22 @@ type Handler struct {
 	// deployments and state syncs: two racing writers could otherwise leave the
 	// older state in the cluster.
 	portalLocks sync.Map
+	// slidesErrors holds the last deployment failure of each template's SliDesk
+	// deck, keyed "<labID>/<template>". Not persisted, and deliberately narrow:
+	// it covers only what EnsureSlides itself refused (a host already taken, an
+	// unreachable cluster). A failure of the clone or the build is visible in the
+	// cluster, so SlidesStatus reads that live rather than caching it here.
+	slidesErrors   map[string]string
+	slidesErrorsMu sync.RWMutex
+	// slidesLocks holds one *sync.Mutex per lab ID, serializing that lab's deck
+	// reconciles for the same reason portalLocks does its portal's.
+	slidesLocks sync.Map
+	// slidesSuppress holds the labs no reconcile may deploy decks into: a lab whose
+	// destroy has taken them down but which still reads as Completed, because
+	// DestroyStack only marks it Destroyed once Pulumi returns, minutes later.
+	// Without it the cleanup ticker would put the decks straight back, and on a BYO
+	// cluster — whose namespace outlives the lab — nothing would ever prune them.
+	slidesSuppress sync.Map
 }
 
 // SetMode sets which areas this process serves.
@@ -421,6 +437,7 @@ func NewHandler(jobManager *JobManager, pulumiExec *PulumiExecutor, credentialsM
 		portalErrors:        make(map[string]string),
 		portalURLs:          make(map[string]string),
 		helpDrainAt:         make(map[string]time.Time),
+		slidesErrors:        make(map[string]string),
 	}
 	// Credentials captured in the wizard are written once the lab's cluster is up.
 	// The executor owns that moment; the handler owns the cluster connection — so
@@ -436,6 +453,13 @@ func NewHandler(jobManager *JobManager, pulumiExec *PulumiExecutor, credentialsM
 			// And for the devcontainer images, when the lab asked for them to be
 			// baked up front. After the secrets too: a bake clones and pulls with them.
 			go h.autoBakeLab(jobID)
+			// Likewise the templates' SliDesk decks: the clone may need one of those
+			// secrets, and a deck is served from the cluster that has just come up.
+			// A lab coming up is the one thing that means it is not going down, so
+			// this is where a destroy's suppression of its decks is lifted — which is
+			// what gives a recreated lab its decks back.
+			h.allowSlides(jobID)
+			go h.reconcileSlidesProvisioned(jobID)
 		}
 	}
 	return h
@@ -686,10 +710,32 @@ func parseWorkspaceTemplatesFromForm(r *http.Request) []WorkspaceTemplate {
 
 		t.Sidecars = parseSidecarsFromForm(r, i)
 		t.Mounts = parseMountsFromForm(r, i)
+		t.Slides = parseSlidesFromForm(r, i)
 
 		templates = append(templates, t)
 	}
 	return templates
+}
+
+// parseSlidesFromForm reads template i's SliDesk block, or nil when the admin
+// gave no repository. Nil rather than an empty struct on purpose: a lab that asks
+// for no deck must serialize exactly as it did before the field existed, so an
+// untouched templates export does not start carrying an empty slides: {}.
+//
+// url is deliberately not read from the form. It is EasyLab's output, written by
+// the slides reconcile; taking it from a request would let a replayed form claim a
+// deck exists at an address nothing served.
+func parseSlidesFromForm(r *http.Request, i int) *SlidesConfig {
+	repo := strings.TrimSpace(getFormValue(r, fmt.Sprintf("template_%d_slides_repo", i)))
+	if repo == "" {
+		return nil
+	}
+	return &SlidesConfig{
+		Repo:       repo,
+		Branch:     strings.TrimSpace(getFormValue(r, fmt.Sprintf("template_%d_slides_branch", i))),
+		Folder:     strings.TrimSpace(getFormValue(r, fmt.Sprintf("template_%d_slides_folder", i))),
+		AuthSecret: strings.TrimSpace(getFormValue(r, fmt.Sprintf("template_%d_slides_auth_secret", i))),
+	}
 }
 
 // splitList splits a comma/newline-separated string into trimmed, non-empty items.
@@ -2008,10 +2054,12 @@ func (h *Handler) ListLabTemplates(w http.ResponseWriter, r *http.Request) {
 			ide = workspace.DefaultIDEKind
 		}
 		options = append(options, templateOption{
-			ID:           t.Name,
-			Name:         t.Name,
-			Description:  t.Description,
-			ResourceLink: t.ResourceLink,
+			ID:          t.Name,
+			Name:        t.Name,
+			Description: t.Description,
+			// The built deck's URL when EasyLab made one, else the pasted link —
+			// so the tile's "Slides" row works either way.
+			ResourceLink: t.EffectiveResourceLink(),
 			IDE:          ide,
 			Resources:    templateResourceSummary(t),
 			Repo:         shortRepoName(t.GitRepo),
@@ -2155,6 +2203,10 @@ func (h *Handler) UploadTemplateToLab(w http.ResponseWriter, r *http.Request) {
 	// Start pulling the new template's images onto the nodes now, not at the next
 	// cleanup tick.
 	go h.reconcilePrepull(jobID)
+	// And build its deck now for the same reason: the lab detail page shows the
+	// Slides row the moment the template is added, so waiting for the ticker would
+	// leave it polling an empty build for minutes.
+	go h.reconcileSlides(jobID)
 
 	names := make([]string, len(templates))
 	for i, t := range templates {
@@ -2259,6 +2311,9 @@ func (h *Handler) RemoveTemplateFromLab(w http.ResponseWriter, r *http.Request) 
 	}()
 	// Stop pre-pulling the removed template's images onto the nodes.
 	go h.reconcilePrepull(jobID)
+	// And take down its deck, which the reconcile's prune does from the template
+	// list the lab now has.
+	go h.reconcileSlides(jobID)
 	h.recordAudit(adminActor(r), "admin", "lab.template_remove", jobID, templateName)
 
 	deletedNames, failed, cleanupErr := h.deleteTemplateWorkspaces(r, jobID, kubeconfig, namespace, templateName)
@@ -4391,6 +4446,13 @@ type TemplateStatus struct {
 	// Draft reports a template no student can see yet
 	// (WorkspaceTemplate.Draft), pending an admin trialling and publishing it.
 	Draft bool
+	// HasSlides gates the deck's status row — only a template that names a slides
+	// repository has one. The state itself is polled, not rendered here: it lives
+	// in the cluster, and reading it would put a cluster call in this page's path.
+	HasSlides bool
+	// SlidesRepo is shown beside the status so the admin can see which repository
+	// a deck is built from without opening the template editor.
+	SlidesRepo string
 }
 
 // buildTemplateStatus correlates a lab's configured templates with the live
@@ -4438,6 +4500,10 @@ func buildTemplateStatus(templates []WorkspaceTemplate, workspaces []workspace.W
 			Owners:         owners[t.Name],
 			Removable:      len(templates) > 1,
 			Draft:          t.Draft,
+			HasSlides:      t.HasSlides(),
+		}
+		if status.HasSlides {
+			status.SlidesRepo = strings.TrimSpace(t.Slides.Repo)
 		}
 		if baked, ok := bakedImages[t.Name]; ok {
 			status.BakedImage = baked.Image
@@ -5090,6 +5156,9 @@ func (h *Handler) DestroyStack(w http.ResponseWriter, r *http.Request) {
 		h.removePrepull(jobID)
 		// Same for the lab's student portal, after collecting what it still holds.
 		h.removePortal(jobID)
+		// And for its templates' SliDesk decks, which would otherwise keep serving
+		// on a BYO cluster long after the lab they belong to is gone.
+		h.removeSlides(jobID)
 		if err := h.pulumiExec.Destroy(jobID); err != nil {
 			log.Printf("Stack destruction failed for job %s: %v", jobID, err)
 			h.jobManager.SetError(jobID, fmt.Errorf("destroy failed: %w", err))
@@ -5595,6 +5664,10 @@ func (h *Handler) RetryJobWithConfig(w http.ResponseWriter, r *http.Request) {
 	// the config with no credentials here and rehydrate them from the in-memory
 	// store below, exactly as RetryJob already does.
 	editedConfig := h.createLabConfigFromForm(r, nil)
+	// Where each template's deck is already served survives the edit: the form
+	// cannot carry it back, so taking the form's word for it would blank the link
+	// students follow until the next reconcile re-recorded the same address.
+	carryForwardSlidesURLs(templates, originalConfig.WorkspaceTemplates)
 	editedConfig.WorkspaceTemplates = templates
 
 	// Retry must stay on the same Pulumi stack the job already (possibly
@@ -5841,6 +5914,7 @@ func (h *Handler) DeleteLab(w http.ResponseWriter, r *http.Request) {
 	// Drop any credentials still waiting for a cluster that will now never exist.
 	h.pendingSecrets.Discard(labID)
 	h.evictWorkspaceBackend(labID)
+	h.forgetSlides(labID)
 	h.recordAudit(adminActor(r), "admin", "lab.delete", labID, "")
 
 	http.Redirect(w, r, "/labs", http.StatusSeeOther)

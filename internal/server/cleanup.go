@@ -115,6 +115,9 @@ func (h *Handler) StartWorkspaceCleanup(ctx context.Context) {
 			// After reconcilePortals: that is what learns a lab's portal address,
 			// which is the address this then points the lab's workspaces at.
 			h.reconcileWorkspaceNotifications()
+			// Decks last: a reconcile that records a new address pushes the lab's
+			// config to its portal itself, so it has nothing to be ahead of.
+			h.reconcileSlidesAll()
 		case <-idleTicker.C:
 			h.stopIdleWorkspaces()
 		}
@@ -396,6 +399,9 @@ func (h *Handler) cleanupExpiredLabs() {
 		go func(id string) {
 			h.pulumiExecSem <- struct{}{}
 			defer func() { <-h.pulumiExecSem }()
+			// Decks first, while the lab's kubeconfig is still readable: on a BYO
+			// cluster, which outlives the lab, nothing else takes them down.
+			h.removeSlides(id)
 			if err := h.pulumiExec.Destroy(id); err != nil {
 				log.Printf("[cleanup] automatic lab deletion failed for job %s: %v", id, err)
 			}

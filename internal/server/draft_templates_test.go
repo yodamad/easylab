@@ -1125,6 +1125,7 @@ func fullyPopulatedTemplate() WorkspaceTemplate {
 		GitAuthSecret:    "gitcred",
 		Devcontainer:     &DevcontainerConfig{Enabled: true, CacheRepo: "registry.example.com/cache"},
 		NodeSelector:     map[string]string{"pool": "workspaces"},
+		Slides:           &SlidesConfig{Repo: "https://gitlab.com/me/talk.git", Folder: "talks/intro"},
 	}
 }
 
@@ -1141,6 +1142,10 @@ func TestSpecFromTemplate_MapsEveryTemplateField(t *testing.T) {
 		"Description":  "portal copy; the pod has no use for it",
 		"ResourceLink": "shown beside the template in the portal, not in the workspace",
 		"Draft":        "decides who may ask for a workspace, not what one looks like",
+		// A deck is its own Deployment, built and served beside the lab's
+		// workspaces rather than inside one; what reaches a student's workspace is
+		// the link to it, through EffectiveResourceLink.
+		"Slides": "built as a separate deck Deployment, not part of a workspace pod",
 	}
 
 	tmpl := fullyPopulatedTemplate()

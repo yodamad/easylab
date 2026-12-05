@@ -579,10 +579,12 @@ func (h *Handler) WorkspaceNotifications(w http.ResponseWriter, r *http.Request)
 func workspaceResourceLink(templates []WorkspaceTemplate, closed map[string]bool, name string) string {
 	link := ""
 	found := false
+	// EffectiveResourceLink throughout, so a deck EasyLab built for the template
+	// reaches the in-IDE "Slides" item just as a pasted link does.
 	if name != "" {
 		for _, t := range templates {
 			if t.Name == name {
-				link, found = t.ResourceLink, true
+				link, found = t.EffectiveResourceLink(), true
 				break
 			}
 		}
@@ -590,9 +592,9 @@ func workspaceResourceLink(templates []WorkspaceTemplate, closed map[string]bool
 	if !found {
 		distinct := map[string]struct{}{}
 		for _, t := range templates {
-			if t.ResourceLink != "" && !closed[t.Name] {
-				distinct[t.ResourceLink] = struct{}{}
-				link = t.ResourceLink
+			if l := t.EffectiveResourceLink(); l != "" && !closed[t.Name] {
+				distinct[l] = struct{}{}
+				link = l
 			}
 		}
 		if len(distinct) != 1 {

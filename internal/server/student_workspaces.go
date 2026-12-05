@@ -93,13 +93,17 @@ func (h *Handler) ListStudentWorkspaces(w http.ResponseWriter, r *http.Request) 
 				l.name = job.Config.StackName
 			}
 			for _, t := range job.Config.WorkspaceTemplates {
-				if t.ResourceLink == "" {
+				// EffectiveResourceLink, not ResourceLink: a template whose deck
+				// EasyLab built has no pasted link, and this is what makes the
+				// built URL reach the student's "Open slides" button.
+				link := t.EffectiveResourceLink()
+				if link == "" {
 					continue
 				}
 				if l.resourceLinks == nil {
 					l.resourceLinks = make(map[string]string)
 				}
-				l.resourceLinks[t.Name] = t.ResourceLink
+				l.resourceLinks[t.Name] = link
 			}
 			l.lifetimeHours = job.Config.WorkspaceLifetimeHours
 			l.labDeletionDate = job.Config.LabDeletionDate

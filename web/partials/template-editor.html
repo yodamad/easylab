@@ -576,6 +576,28 @@
             </div>
         </details>
         <details class="template-advanced ws-group">
+            <summary>Slides<span class="ws-group-hint">Build a SliDesk deck from git and host it with the lab</span></summary>
+            <div class="template-advanced-body">
+                <div class="form-group">
+                    <label>Slides Repository (Optional)</label>
+                    <input type="text" name="template_0_slides_repo" data-field="slides_repo" placeholder="https://gitlab.com/you/talk.git">
+                    <small>A git repository holding a <a href="https://slidesk.dev" target="_blank" rel="noopener">SliDesk</a> deck. EasyLab clones it into the lab's cluster, builds it with <code>slidesk save</code>, and serves it at <code>slides-&lt;template&gt;.&lt;lab domain&gt;</code>. Students then see it as this template's <strong>Slides</strong> link, so there is no need to host the deck yourself.</small>
+                </div>
+                <div class="form-row">
+                    <input type="text" name="template_0_slides_branch" data-field="slides_branch" class="ut-name-input" placeholder="branch (default branch)">
+                    <input type="text" name="template_0_slides_folder" data-field="slides_folder" class="ut-name-input" placeholder="folder holding main.sdf">
+                </div>
+                <div class="form-group">
+                    <label>Slides git credential (Optional)</label>
+                    <select name="template_0_slides_auth_secret" data-field="slides_auth_secret" class="template-git-cred-select">
+                        <option value="">None</option>
+                    </select>
+                    <small>Which credential unlocks a private slides repository. Left as None, the template's own Git credential is used.</small>
+                </div>
+                <small>Leave the repository empty to keep pasting a link to slides you host elsewhere, in <strong>Resource link</strong> above — a link set there always wins over a deck built here.</small>
+            </div>
+        </details>
+        <details class="template-advanced ws-group">
             <summary>Image &amp; private access<span class="ws-group-hint">Run your own image, or clone a private repo</span></summary>
             <div class="template-advanced-body">
                 <div class="form-group">

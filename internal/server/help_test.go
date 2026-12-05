@@ -1403,7 +1403,7 @@ func TestAdminHelpActions(t *testing.T) {
 
 	t.Run("acknowledging twice keeps the first acknowledgement", func(t *testing.T) {
 		t.Parallel()
-		h, labID, _ := setup(t)
+		h, labID, as := setup(t)
 		form := url.Values{"lab_id": {labID}, "request_id": {"r1"}}
 
 		rec := httptest.NewRecorder()
@@ -1418,6 +1418,13 @@ func TestAdminHelpActions(t *testing.T) {
 		second := storedHelpRequests(t, h.jobManager, labID)[0]
 		require.NotNil(t, second.AcknowledgedAt)
 		assert.True(t, first.AcknowledgedAt.Equal(*second.AcknowledgedAt))
+
+		// Both acks are audited, and recordAudit writes from a goroutine it does
+		// not wait for. The store here lives in t.TempDir(), so without this the
+		// cleanup RemoveAll races those writes and the test fails with
+		// "TempDir RemoveAll cleanup: ... directory not empty". Two entries,
+		// because AckHelpRequest reports the request as found both times.
+		waitForAudit(t, as, 2)
 	})
 
 	t.Run("resolve removes it and audits it", func(t *testing.T) {

@@ -68,6 +68,46 @@ func TestPromoteTemplate_CopiesTheDefinitionOnly(t *testing.T) {
 	assert.Equal(t, []string{"golang.go"}, sourceJob.Config.WorkspaceTemplates[0].Extensions)
 }
 
+// A deck's address belongs to the lab serving it, so the promoted copy must not
+// carry it. Two reasons, and both bite: validateWorkspaceTemplates refuses a
+// slides.url it did not write, which would make Promote fail outright for every
+// template with a built deck; and if it were merely allowed through, the target
+// lab's students would be handed the *source* lab's deck until a reconcile on the
+// target overwrote it.
+func TestPromoteTemplate_DropsTheSourceDeckAddress(t *testing.T) {
+	h, jm := newUploadTestHandler(t)
+	source := completedLab(t, jm, WorkspaceTemplate{
+		Name: "intro",
+		Slides: &SlidesConfig{
+			Repo:   "https://gitlab.com/me/talk.git",
+			Folder: "talks/intro",
+			URL:    "https://slides-intro.source-lab.example.com",
+		},
+	})
+	target := completedLab(t, jm, WorkspaceTemplate{Name: "python"})
+
+	rec := postPromote(h, source, "intro", url.Values{"target_lab_id": {target}})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "success-message")
+
+	targetJob, _ := jm.GetJob(target)
+	targetJob.mu.RLock()
+	got := targetJob.Config.WorkspaceTemplates[1]
+	targetJob.mu.RUnlock()
+
+	require.NotNil(t, got.Slides, "the repo and folder are part of the definition and do travel")
+	assert.Equal(t, "https://gitlab.com/me/talk.git", got.Slides.Repo)
+	assert.Equal(t, "talks/intro", got.Slides.Folder)
+	assert.Empty(t, got.Slides.URL, "the source lab's deck address must not travel with the copy")
+	assert.Empty(t, got.EffectiveResourceLink(), "so students of the target lab are not sent to the source lab's deck")
+
+	// And the source keeps its own.
+	sourceJob, _ := jm.GetJob(source)
+	sourceJob.mu.RLock()
+	defer sourceJob.mu.RUnlock()
+	assert.Equal(t, "https://slides-intro.source-lab.example.com", sourceJob.Config.WorkspaceTemplates[0].Slides.URL)
+}
+
 func TestPromoteTemplate_Rename(t *testing.T) {
 	t.Parallel()
 
