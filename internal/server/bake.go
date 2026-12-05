@@ -30,6 +30,46 @@ type bakeStatus struct {
 	Started time.Time
 }
 
+// withBakedImage returns a copy of images with name's bake recorded, and
+// withoutBakedImage a copy with name's entry removed. Neither mutates its
+// argument, and withoutBakedImage returns nil rather than an empty map so the
+// field stays out of the persisted JSON — the same contract
+// withTemplateDisabled follows for LabConfig.DisabledTemplates.
+//
+// Replacing the map rather than writing into it is a correctness requirement,
+// not tidiness. Several readers take a reference to LabConfig.BakedImages under
+// the job's RLock and then read through it after releasing the lock: the spec
+// build in RequestWorkspace, the lab page's view model, and a lab portal's
+// state before it is encoded. A bake completing concurrently writes into that
+// same map, and a Go map read racing a map write is a `concurrent map read and
+// map write` fatal — unrecoverable, so it takes the whole server down with it,
+// every lab and every student session included. Handing readers a map that is
+// never written again makes each one a snapshot instead.
+func withBakedImage(images map[string]BakedImage, name string, img BakedImage) map[string]BakedImage {
+	next := make(map[string]BakedImage, len(images)+1)
+	for k, v := range images {
+		next[k] = v
+	}
+	next[name] = img
+	return next
+}
+
+func withoutBakedImage(images map[string]BakedImage, name string) map[string]BakedImage {
+	if len(images) == 0 {
+		return nil
+	}
+	next := make(map[string]BakedImage, len(images))
+	for k, v := range images {
+		if k != name {
+			next[k] = v
+		}
+	}
+	if len(next) == 0 {
+		return nil
+	}
+	return next
+}
+
 // bakeExecutionConcurrency returns the maximum number of pre-bake builds allowed to
 // run at once, configurable via BAKE_EXECUTION_CONCURRENCY env var. Admin-triggered
 // and rare, unlike workspace creates or Pulumi executions, so a small default is
@@ -517,7 +557,7 @@ poll:
 		// Falling back to no entry means RequestWorkspace uses the normal build
 		// path again instead of a reference just proven unreachable.
 		h.updateJobConfig(jobID, func(config *LabConfig) {
-			delete(config.BakedImages, templateName)
+			config.BakedImages = withoutBakedImage(config.BakedImages, templateName)
 		})
 		go func() {
 			if err := h.jobManager.SaveJob(jobID); err != nil {
@@ -541,10 +581,8 @@ poll:
 	}
 
 	h.updateJobConfig(jobID, func(config *LabConfig) {
-		if config.BakedImages == nil {
-			config.BakedImages = make(map[string]BakedImage)
-		}
-		config.BakedImages[templateName] = BakedImage{Image: pinnedRepo, RemoteUser: remoteUser, RepoBaked: repoBaked, At: time.Now()}
+		config.BakedImages = withBakedImage(config.BakedImages, templateName,
+			BakedImage{Image: pinnedRepo, RemoteUser: remoteUser, RepoBaked: repoBaked, At: time.Now()})
 	})
 	go func() {
 		if err := h.jobManager.SaveJob(jobID); err != nil {
