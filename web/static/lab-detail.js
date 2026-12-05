@@ -730,6 +730,66 @@ function setAvailability(button) {
         });
 }
 
+// setDraft hides a template from students, or publishes it to them, then
+// reloads onto this tab with the outcome as a toast. Like setAvailability it
+// deletes nothing — unpublishing leaves the workspaces already running on the
+// template alone — so there is no confirmation step.
+function setDraft(button) {
+    var label = button.textContent;
+    button.disabled = true;
+
+    var body = new URLSearchParams();
+    body.append('draft', button.dataset.draft);
+
+    fetch(button.dataset.url, { method: 'POST', body: body })
+        .then(function (response) {
+            if (!response.ok) return Promise.reject(new Error('draft failed'));
+            try { sessionStorage.setItem('ut-flash', JSON.stringify({ msg: button.dataset.done + '.', kind: 'success' })); } catch (e) { /* ignore */ }
+            window.location.hash = 'workspaces';
+            window.location.reload();
+        })
+        .catch(function () {
+            button.disabled = false;
+            button.textContent = label;
+            showToast('Couldn’t save the change. Try again.', 'error');
+        });
+}
+
+// tryTemplate brings up a workspace on one template, owned by this admin, so a
+// draft can be worked in and validated before any student sees it. The request
+// only returns once the workspace has been provisioned, so the button says what
+// it is doing. Asking twice is harmless: the same workspace comes back, resumed
+// if it had been paused for inactivity.
+function tryTemplate(button) {
+    var label = button.textContent;
+    button.disabled = true;
+    button.textContent = button.dataset.busy;
+
+    fetch(button.dataset.url, { method: 'POST' })
+        .then(function (response) {
+            if (!response.ok) {
+                return response.json().then(
+                    function (data) { return Promise.reject(data && data.message); },
+                    function () { return Promise.reject(); }
+                );
+            }
+            return response.json();
+        })
+        .then(function (data) {
+            var name = (data && data.workspace) || 'the trial workspace';
+            var verb = data && data.created ? 'is starting' : 'is already running';
+            var flash = { msg: name + ' ' + verb + '. Open it from the workspaces table below.', kind: 'success' };
+            try { sessionStorage.setItem('ut-flash', JSON.stringify(flash)); } catch (e) { /* ignore */ }
+            window.location.hash = 'workspaces';
+            window.location.reload();
+        })
+        .catch(function (message) {
+            button.disabled = false;
+            button.textContent = label;
+            showToast(typeof message === 'string' && message ? message : 'Couldn’t start the trial workspace. Try again.', 'error');
+        });
+}
+
 // setLabPortal deploys, redeploys or removes the lab's own student portal, then
 // reloads the overview with the outcome as a toast. The request only returns
 // once the deployment has been attempted, so the button says what it is doing.

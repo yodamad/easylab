@@ -786,6 +786,8 @@ const (
 	routePromoteTemplate
 	routeSetTemplateAvailability
 	routeSetLabAvailability
+	routeSetTemplateDraft
+	routeTryTemplate
 	routeBakeTemplate
 	routeBakeTemplateStatus
 	routeLabEndpointInfo
@@ -858,6 +860,12 @@ func resolveLabRoute(path, method, format string) labRoute {
 		return routeSetTemplateAvailability
 	case strings.HasSuffix(path, "/availability") && method == http.MethodPost:
 		return routeSetLabAvailability
+	// Both are template-scoped only: there is no lab-wide draft or trial, so
+	// neither needs the two-step ordering the availability pair above does.
+	case strings.Contains(path, "/templates/") && strings.HasSuffix(path, "/draft") && method == http.MethodPost:
+		return routeSetTemplateDraft
+	case strings.Contains(path, "/templates/") && strings.HasSuffix(path, "/try") && method == http.MethodPost:
+		return routeTryTemplate
 	// bake-status must be matched before the plainer /bake below, which
 	// "/bake-status" does not actually share a suffix with (HasSuffix is exact),
 	// but keeping the more specific check first matches this file's existing
@@ -934,6 +942,10 @@ func labRequestRouter(h *server.Handler) http.HandlerFunc {
 			h.SetTemplateAvailability(w, r)
 		case routeSetLabAvailability:
 			h.SetLabAvailability(w, r)
+		case routeSetTemplateDraft:
+			h.SetTemplateDraft(w, r)
+		case routeTryTemplate:
+			h.TryTemplate(w, r)
 		case routeBakeTemplate:
 			h.BakeTemplate(w, r)
 		case routeBakeTemplateStatus:

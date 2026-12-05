@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"easylab/internal/server"
+
 	"github.com/stretchr/testify/assert"
 )
 
@@ -212,6 +214,18 @@ func TestResolveLabRoute(t *testing.T) {
 			want:   routeJobStatus,
 		},
 		{
+			name:   "publish or unpublish a template",
+			path:   "/api/labs/job-1/templates/go-workshop/draft",
+			method: http.MethodPost,
+			want:   routeSetTemplateDraft,
+		},
+		{
+			name:   "trial a template",
+			path:   "/api/labs/job-1/templates/go-workshop/try",
+			method: http.MethodPost,
+			want:   routeTryTemplate,
+		},
+		{
 			// bake-status must not be shadowed by the plainer /bake suffix check.
 			name:   "bake a template",
 			path:   "/api/labs/job-1/templates/go-workshop/bake",
@@ -375,6 +389,85 @@ func TestResolveLabRoute_StudentPortal(t *testing.T) {
 			assert.Equal(t, tt.want, resolveLabRoute(tt.path, tt.method, ""), "%s %s", tt.method, tt.path)
 		})
 	}
+}
+
+// Both draft routes are template-scoped: unlike "/availability" there is no
+// lab-wide draft or trial, so a path ending in "/draft" or "/try" that names no
+// template must fall through rather than becoming a lab-wide action. And a
+// template may legitimately be called "draft" or "try", which must not turn one
+// of its other actions into a publish or a trial.
+func TestResolveLabRoute_DraftAndTry(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		path   string
+		method string
+		want   labRoute
+	}{
+		{name: "publish a template", path: "/api/labs/job-1/templates/go/draft", method: http.MethodPost, want: routeSetTemplateDraft},
+		{name: "trial a template", path: "/api/labs/job-1/templates/go/try", method: http.MethodPost, want: routeTryTemplate},
+		{name: "draft on the legacy jobs prefix", path: "/api/jobs/job-1/templates/go/draft", method: http.MethodPost, want: routeSetTemplateDraft},
+		{name: "try on the legacy jobs prefix", path: "/api/jobs/job-1/templates/go/try", method: http.MethodPost, want: routeTryTemplate},
+
+		// GET must not reach a write-only endpoint.
+		{name: "GET on draft falls through rather than publishing", path: "/api/labs/job-1/templates/go/draft", method: http.MethodGet, want: routeJobStatus},
+		{name: "GET on try falls through rather than trialling", path: "/api/labs/job-1/templates/go/try", method: http.MethodGet, want: routeJobStatus},
+
+		// There is no lab-wide draft or trial.
+		{name: "draft on a lab is not a route", path: "/api/labs/job-1/draft", method: http.MethodPost, want: routeJobStatus},
+		{name: "try on a lab is not a route", path: "/api/labs/job-1/try", method: http.MethodPost, want: routeJobStatus},
+		{name: "a lab called draft still resolves to status", path: "/api/labs/draft", method: http.MethodGet, want: routeJobStatus},
+		{name: "a lab called try still resolves to status", path: "/api/labs/try", method: http.MethodGet, want: routeJobStatus},
+
+		// A template named after one of the actions.
+		{name: "template named draft: remove", path: "/api/labs/job-1/templates/draft/remove", method: http.MethodPost, want: routeRemoveTemplate},
+		{name: "template named draft: availability", path: "/api/labs/job-1/templates/draft/availability", method: http.MethodPost, want: routeSetTemplateAvailability},
+		{name: "template named draft: trial it", path: "/api/labs/job-1/templates/draft/try", method: http.MethodPost, want: routeTryTemplate},
+		{name: "template named try: remove", path: "/api/labs/job-1/templates/try/remove", method: http.MethodPost, want: routeRemoveTemplate},
+		{name: "template named try: publish it", path: "/api/labs/job-1/templates/try/draft", method: http.MethodPost, want: routeSetTemplateDraft},
+		{name: "template named try: promote", path: "/api/labs/job-1/templates/try/promote", method: http.MethodPost, want: routePromoteTemplate},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, resolveLabRoute(tt.path, tt.method, ""), "%s %s", tt.method, tt.path)
+		})
+	}
+}
+
+// resolveLabRoute returning the right constant is only half of it: the switch in
+// labRequestRouter has to send that constant to the matching handler. A missing
+// case there is silent — the request falls through to the lab-status handler and
+// answers 200 instead of doing anything.
+func TestLabRequestRouter_DispatchesDraftAndTry(t *testing.T) {
+	t.Parallel()
+
+	router := labRequestRouter(server.NewHandler(server.NewJobManager(""), nil, nil, nil, nil, nil))
+
+	// The job manager is empty, so each handler refuses with its own "Lab not
+	// found" JSON. That body is the proof of arrival: the status handler this
+	// would otherwise fall through to answers with something else entirely, which
+	// the final case pins down rather than assuming.
+	post := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		router(rec, httptest.NewRequest(http.MethodPost, path, nil))
+		return rec
+	}
+
+	for _, path := range []string{
+		"/api/labs/job-1/templates/go/draft",
+		"/api/labs/job-1/templates/go/try",
+	} {
+		rec := post(path)
+		assert.Equal(t, http.StatusNotFound, rec.Code, path)
+		assert.Contains(t, rec.Body.String(), "Lab not found", path)
+	}
+
+	fellThrough := post("/api/labs/job-1")
+	assert.NotContains(t, fellThrough.Body.String(), "Lab not found",
+		"the fall-through route must be distinguishable from the two handlers above, or this test proves nothing")
 }
 
 // noStoreByDefault makes "not cacheable" the default for every response, so an

@@ -43,6 +43,7 @@ validation instead of silently shipping a lab without its image.
 | Key | Type | Notes |
 |---|---|---|
 | `name` | string | **Required.** Shown in the student template selector; unique per lab. |
+| `draft` | bool | `true` hides the template from students entirely while you validate it: it is not offered in the portal and no student can request a workspace on it. An admin can still launch a trial workspace on it from the lab page. See [Hiding a template until it works](#hiding-a-template-until-it-works). |
 | `resource_link` | string | Optional `http://` or `https://` URL of the slides or website for this template, e.g. `https://example.com/slides`. Students see it as a **Slides** row on the template's tile, an **Open slides** button on their workspace cards, and a **Slides** item inside the IDE. Other schemes (`javascript:`, `ftp:`), links without a scheme and links with a username or password are rejected. |
 | `ide` | string | `code-server` (the default — omit it) or `openchamber` for an AI-agent workspace. See [AI labs with OpenChamber](#ai-labs-with-openchamber). Older labs carrying `openvscode` still load; the value is rewritten to `code-server`. |
 | `image` | string | Container image override. Defaults to `codercom/code-server:latest`; **required** when `ide: openchamber`. |
@@ -222,6 +223,50 @@ workspace_templates:
   - name: scratch
     disk_size: 5Gi
 ```
+
+## Hiding a template until it works
+
+A template is only really finished once a workspace has actually started from it:
+the image pulls, the repo clones, the startup script succeeds. `draft: true` lets
+you find that out on the lab's own cluster without a student ever seeing the
+template.
+
+```yaml
+workspace_templates:
+  - name: go
+    git_repo: https://gitlab.com/yodamad/go-workshop.git
+
+  - name: rust-experiment
+    draft: true
+    image: ghcr.io/example/rust-lab:next
+    startup_script: cargo --version
+```
+
+While a template is a draft:
+
+* It is not offered in the student portal's picker, and a request naming it is
+  refused — including a request from a student who already has a workspace on it,
+  which is what makes `draft` different from
+  [closing a template](admin-lab-management.md#close-a-lab-or-a-template-to-new-students).
+* It is absent from the student API entirely, so its image, repo, environment
+  variables and startup script are not readable by a logged-in student.
+* An admin trials it with **Try it** on the template's card — see
+  [Trial a template before students see it](admin-lab-management.md#trial-a-template-before-students-see-it).
+* Its `resource_link` is withheld from the in-IDE **Slides** item, so an admin's
+  trial workspace shows no slides link until the template is published. The link
+  is served to a workspace on proof of a workspace token rather than of an
+  identity, so a draft's link is not resolved at all while it is a draft.
+
+**Publish to students** on the card clears the flag, and the template appears in
+the portal immediately. A lab whose every template is a draft is hidden from
+students altogether, exactly as if it were closed.
+
+`draft` is part of the template definition rather than the lab's own state, so it
+survives a YAML export and travels with
+[promotion](admin-lab-management.md#promote-a-template-to-another-lab): a draft
+promoted into another lab **arrives as a draft there too**, because it has not
+been validated on that lab's cluster. Publishing the copy does not publish the
+original — each lab validates its own.
 
 ## Installing system packages
 

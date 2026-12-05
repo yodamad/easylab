@@ -538,7 +538,16 @@ func (h *Handler) WorkspaceNotifications(w http.ResponseWriter, r *http.Request)
 	var templates []WorkspaceTemplate
 	var closed map[string]bool
 	if job.Config != nil {
-		templates = append(templates, job.Config.WorkspaceTemplates...)
+		// Drafts are dropped here rather than inside workspaceResourceLink, so
+		// neither its named lookup nor its fallback can reach one: this endpoint
+		// authenticates a workspace token, not a person, so any student's own
+		// token would otherwise fetch a draft's link by guessing its name — and
+		// the fallback hands it over with no name at all. The cost is that an
+		// admin's trial workspace shows no slides link until the template is
+		// published, which is a fair trade for the link never leaking.
+		// studentVisibleTemplates also returns a fresh slice, which is why the
+		// copy this used to make is no longer needed.
+		templates = studentVisibleTemplates(job.Config.WorkspaceTemplates)
 		closed = make(map[string]bool, len(job.Config.DisabledTemplates))
 		for name, disabled := range job.Config.DisabledTemplates {
 			closed[name] = disabled

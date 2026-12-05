@@ -281,6 +281,12 @@ var TemplateEditor = (function () {
         var image = fieldValue(row, 'image');
         var lines = [];
 
+        // The summary answers "what will students get", so a draft has to say up
+        // front that the answer is "nothing yet".
+        if (fieldChecked(row, 'draft')) {
+            lines.push('Draft — no student sees this template until you publish it');
+        }
+
         lines.push(openchamber
             ? 'An AI coding agent (OpenChamber)'
             : 'VS Code in the browser (code-server)');

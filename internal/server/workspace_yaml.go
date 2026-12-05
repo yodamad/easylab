@@ -25,6 +25,8 @@ const workspaceTemplatesYAMLSkeleton = `# Workspace templates for this lab. Each
 # can pick on their dashboard. Only "name" is required — uncomment what you need.
 workspace_templates:
   - name: default
+    # draft: true                                # hidden from students; try it from the lab
+    #                                             # page, then publish it when it works
     # ide: code-server                           # or openchamber, for AI/agent labs:
     #                                             # an OpenChamber + OpenCode workspace.
     #                                             # openchamber requires image, and rejects

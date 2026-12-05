@@ -8298,6 +8298,39 @@ details[open] > .secrets-summary::after {
     color: var(--text-light);
 }
 
+/* A draft template is hidden from students until an admin publishes it. It
+   borrows the closed card's shape but keeps the warning accent, so "not ready
+   yet" never reads as the greyed-out "closed for good". */
+.template-draft-badge {
+    display: inline-block;
+    flex-shrink: 0;
+    padding: 0.15rem 0.55rem;
+    border: 1px solid var(--warning);
+    border-radius: 999px;
+    background: var(--background);
+    color: var(--warning);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
+    vertical-align: middle;
+}
+
+.template-status-card.is-draft {
+    border-style: dashed;
+    border-color: var(--warning);
+}
+
+.template-status-card.is-draft .template-status-main {
+    flex-wrap: wrap;
+}
+
+.template-draft-note {
+    margin: 0;
+    font-size: 0.8rem;
+    color: var(--text-light);
+}
+
 .lab-access-strip {
     display: flex;
     flex-wrap: wrap;
