@@ -2239,7 +2239,7 @@ func (h *Handler) RemoveTemplateFromLab(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		config.WorkspaceTemplates = kept
-		delete(config.BakedImages, templateName)
+		config.BakedImages = withoutBakedImage(config.BakedImages, templateName)
 		config.DisabledTemplates = withTemplateDisabled(config.DisabledTemplates, templateName, false)
 	})
 	if !found {
