@@ -47,7 +47,8 @@ test.describe('Workspace template editor', () => {
     const fields = [
       'name', 'description', 'git_repo', 'git_branch', 'git_folder', 'git_shallow',
       'git_auth_secret', 'image', 'home_dir', 'cpu', 'cpu_limit', 'memory',
-      'memory_limit', 'disk_size', 'startup_script', 'dotfiles_repo', 'extensions',
+      'memory_limit', 'disk_size', 'draft', 'startup_script', 'dotfiles_repo',
+      'extensions',
     ];
     for (const field of fields) {
       await expect(page.locator(`#templates-form-mode [name="template_0_${field}"]`)).toHaveCount(1);

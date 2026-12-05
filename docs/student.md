@@ -80,6 +80,8 @@ Your email address is automatically filled in from your login session and is not
 
 The organiser can close a lab or a template to new students, and can schedule a lab to close itself at a given date and time. A closed one no longer appears here unless you already have a workspace on it. In that case its card has a dashed border and reads *"Closed to new students. Your workspace is still here."*, and the button becomes **Open my workspace**: it gives you back the link and connection token of your existing workspace instead of creating a new one. Your workspace also stays on the **My workspaces** page.
 
+An organiser can also keep a template **unpublished** while they are still getting it working. An unpublished template is not listed here at all, and neither is a lab whose templates are all unpublished — there would be nothing to request on it. This is not the same as a closed one: if a template you already have a workspace on is unpublished, it stops being offered here, though your workspace keeps running and stays on the **My workspaces** page. Ask your organiser if a lab or environment you expected is missing.
+
 ![A closed template you still have a workspace on](screens/student-closed-template.png){width=85%}
 
 Then, you'll get all information needed to connect to your workspace!

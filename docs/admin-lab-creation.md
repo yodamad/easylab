@@ -261,6 +261,12 @@ These are the ones that change what a student sees, so they are always on screen
    Links without a scheme, other schemes such as `javascript:` or `ftp:`, and links
    with a username or password are rejected when the lab is saved. In YAML the key
    is [`resource_link`](templates.md#key-reference).
+   Tick **Draft — hidden from students until you publish it** to create the
+   template without exposing it: no student sees it or can request a workspace on
+   it, while you launch a trial workspace on it from the lab page with **Try it**
+   and publish it once it works. Leave it unticked — the default — and the
+   template is live as soon as the lab is. In YAML the key is
+   [`draft`](templates.md#hiding-a-template-until-it-works).
 2. **Editor** — **VS Code in the browser** (code-server, the default) or **An AI
    coding agent** ([OpenChamber](templates.md#ai-labs-with-openchamber), for a lab
    about working with an agent). OpenChamber publishes no image, so picking it

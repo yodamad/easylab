@@ -78,6 +78,7 @@ var formBuilderFields = []string{
 	"template_0_memory",
 	"template_0_memory_limit",
 	"template_0_disk_size",
+	"template_0_draft",
 	"template_0_ephemeral",
 	"template_0_storage_class",
 	"template_0_startup_script",

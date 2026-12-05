@@ -23,7 +23,6 @@ import (
 	"sync"
 	"time"
 
-	"easylab/ingress"
 	dnsregistry "easylab/internal/providers/dns"
 	"easylab/utils"
 
@@ -615,8 +614,9 @@ func parseNodeSelectorFromForm(r *http.Request, keyField, valueField string) map
 // parseWorkspaceTemplatesFromForm extracts workspace template entries from the form.
 // Expects template_N_name, template_N_ide, template_N_image, template_N_git_repo,
 // template_N_cpu, template_N_memory, template_N_cpu_limit, template_N_memory_limit,
-// template_N_disk_size, template_N_ephemeral, template_N_storage_class,
-// template_N_home_dir, repeated template_N_env_name / template_N_env_value pairs,
+// template_N_disk_size, template_N_draft, template_N_ephemeral,
+// template_N_storage_class, template_N_home_dir,
+// repeated template_N_env_name / template_N_env_value pairs,
 // and repeated template_N_nodeselector_key / template_N_nodeselector_value pairs.
 func parseWorkspaceTemplatesFromForm(r *http.Request) []WorkspaceTemplate {
 	var templates []WorkspaceTemplate
@@ -641,6 +641,7 @@ func parseWorkspaceTemplatesFromForm(r *http.Request) []WorkspaceTemplate {
 			CPULimit:      getFormValue(r, fmt.Sprintf("template_%d_cpu_limit", i)),
 			MemoryLimit:   getFormValue(r, fmt.Sprintf("template_%d_memory_limit", i)),
 			DiskSize:      getFormValue(r, fmt.Sprintf("template_%d_disk_size", i)),
+			Draft:         getFormValue(r, fmt.Sprintf("template_%d_draft", i)) != "",
 			Ephemeral:     getFormValue(r, fmt.Sprintf("template_%d_ephemeral", i)) != "",
 			StorageClass:  getFormValue(r, fmt.Sprintf("template_%d_storage_class", i)),
 			StartupScript: getFormValue(r, fmt.Sprintf("template_%d_startup_script", i)),
@@ -1991,6 +1992,13 @@ func (h *Handler) ListLabTemplates(w http.ResponseWriter, r *http.Request) {
 	}
 	options := make([]templateOption, 0, len(templates))
 	for _, t := range templates {
+		// A draft is hidden from every student unconditionally — the ownership
+		// escape hatch below deliberately does not apply, because a draft has no
+		// legitimate student owner: only an admin trial can have a workspace on
+		// one, and that admin reaches it from the lab page.
+		if t.Draft {
+			continue
+		}
 		closed := labDisabled || disabledTemplates[t.Name]
 		if closed && !owned[t.Name] {
 			continue
@@ -2333,6 +2341,7 @@ func templatesFromUploadRequest(r *http.Request) ([]WorkspaceTemplate, error) {
 		CPULimit:      strings.TrimSpace(r.FormValue("template_cpu_limit")),
 		MemoryLimit:   strings.TrimSpace(r.FormValue("template_memory_limit")),
 		DiskSize:      strings.TrimSpace(r.FormValue("template_disk_size")),
+		Draft:         strings.TrimSpace(r.FormValue("template_draft")) != "",
 		Ephemeral:     strings.TrimSpace(r.FormValue("template_ephemeral")) != "",
 		StorageClass:  strings.TrimSpace(r.FormValue("template_storage_class")),
 		StartupScript: r.FormValue("template_startup_script"),
@@ -2347,8 +2356,9 @@ func templatesFromUploadRequest(r *http.Request) ([]WorkspaceTemplate, error) {
 
 // ListLabs returns a list of completed jobs (labs) available for workspace requests
 func (h *Handler) ListLabs(w http.ResponseWriter, r *http.Request) {
-	// closedLab carries what the ownership lookup below needs for a lab that is
-	// closed to new students; it never leaves the server.
+	// closedLab carries what the ownership lookup below needs for a lab that has
+	// nothing left to offer a new student — closed, or with every template back
+	// to a draft; it never leaves the server.
 	type closedLab struct {
 		id         string
 		kubeconfig string
@@ -2373,7 +2383,28 @@ func (h *Handler) ListLabs(w http.ResponseWriter, r *http.Request) {
 		}
 		sanitized, err := job.sanitizedCopy(false)
 		c := candidate{job: sanitized}
-		if job.Config.IsClosed() {
+		allDrafts := false
+		if err == nil && sanitized.Config != nil {
+			// Drafts are stripped here, not only from the template picker: this
+			// response carries every lab's full template definitions — image, git
+			// repo, env, startup script — so hiding a draft in the picker alone
+			// would publish it to every student right here instead.
+			//
+			// sanitizedCopy gave us our own LabConfig, so replacing the slice
+			// cannot touch the live job.
+			defined := len(sanitized.Config.WorkspaceTemplates)
+			sanitized.Config.WorkspaceTemplates = studentVisibleTemplates(sanitized.Config.WorkspaceTemplates)
+			// A lab that defines no template of its own is served a synthesized
+			// "default" and stays listed (see GetWorkspaceTemplates); only a lab
+			// that defined some, all of them drafts, has nothing to offer.
+			allDrafts = defined > 0 && len(sanitized.Config.WorkspaceTemplates) == 0
+		}
+		// A lab whose templates are all drafts again is gated exactly like a
+		// closed one rather than dropped outright: unpublishing the last template
+		// of a running workshop must not make the lab vanish from under the
+		// students already in it, who still reach it to give feedback and to ask
+		// for help. Neither can be requested from a lab they cannot see.
+		if job.Config.IsClosed() || allDrafts {
 			c.closed = &closedLab{
 				id:         job.ID,
 				kubeconfig: extractStringFromConfigValue(job.Kubeconfig),
@@ -2391,9 +2422,10 @@ func (h *Handler) ListLabs(w http.ResponseWriter, r *http.Request) {
 	}
 	h.jobManager.mu.RUnlock()
 
-	// A closed lab is only listed for students who already have a workspace on
-	// it. That takes a cluster call, so it runs after the locks are released and
-	// only for closed labs; a failed lookup hides the lab rather than exposing it.
+	// A lab that takes no new students — closed, or every template a draft — is
+	// only listed for students who already have a workspace on it. That takes a
+	// cluster call, so it runs after the locks are released and only for those
+	// labs; a failed lookup hides the lab rather than exposing it.
 	email := studentEmailFromContext(r)
 	var completedLabs []*Job
 	for _, c := range candidates {
@@ -2524,6 +2556,12 @@ func (h *Handler) RequestWorkspace(w http.ResponseWriter, r *http.Request) {
 	// Get sanitized username from email (before @) for use in resource names.
 	username := usernameFromEmail(email)
 
+	// Drop the drafts before anything resolves a template, so neither the name a
+	// student submitted nor the fallback below can land on one. A lab whose every
+	// template is still a draft is indistinguishable from a lab with none, which
+	// is exactly right: there is nothing here for a student yet.
+	templates = studentVisibleTemplates(templates)
+
 	if len(templates) == 0 {
 		w.Header().Set("Content-Type", "text/html")
 		fmt.Fprintf(w, `<div class="error-message">No templates available in this lab</div>`)
@@ -2585,100 +2623,22 @@ func (h *Handler) RequestWorkspace(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// DiskSize is passed through as-is: it sizes the volume but no longer decides
-	// whether there is one. The backend provisions a PVC of its default size when
-	// this is empty, and only an Ephemeral template opts out — see workspaceDisk
-	// in the kube backend.
-	diskSize := selected.DiskSize
-
-	spec := workspace.Spec{
-		LabID:            labID,
-		Owner:            username,
-		OwnerEmail:       email,
-		Template:         selected.Name,
-		IDE:              selected.IDE,
-		Image:            selected.Image,
-		HomeDir:          selected.HomeDir,
-		GitRepo:          selected.GitRepo,
-		GitBranch:        selected.GitBranch,
-		GitFolder:        selected.GitFolder,
-		GitShallow:       selected.GitShallow,
-		CPU:              selected.CPU,
-		Memory:           selected.Memory,
-		CPULimit:         selected.CPULimit,
-		MemoryLimit:      selected.MemoryLimit,
-		DiskSize:         diskSize,
-		Ephemeral:        selected.Ephemeral,
-		StorageClass:     selected.StorageClass,
-		Env:              selected.Env,
-		NodeSelector:     selected.NodeSelector,
-		StartupScript:    selected.StartupScript,
-		DotfilesRepo:     selected.DotfilesRepo,
-		Extensions:       selected.Extensions,
-		VSCodeSettings:   selected.VSCodeSettings,
-		Sidecars:         toWorkspaceSidecars(selected.Sidecars),
-		Mounts:           toWorkspaceMounts(selected.Mounts),
-		ImagePullSecrets: selected.ImagePullSecrets,
-		GitAuthSecret:    selected.GitAuthSecret,
-		Devcontainer:     toWorkspaceDevcontainer(selected.Devcontainer),
-		Domain:           domain,
-		ClusterIssuer:    clusterIssuerName,
-		Token:            password,
-		IngressClass:     ingressClassName,
-		IngressNamespace: ingressNamespace,
-		IngressService:   ingressService,
-	}
-
-	// A lab with a DNS provider got a wildcard certificate at provisioning: serve
-	// every workspace from it rather than having each request its own. That keeps a
-	// workshop clear of Let's Encrypt's 50-certificates-per-registered-domain weekly
-	// limit and skips the ACME round trip, so workspaces are reachable over HTTPS as
-	// soon as the pod is up. Without a DNS provider there is no wildcard certificate
-	// (it needs a DNS-01 challenge), and ClusterIssuer above stays the fallback.
-	if dnsProvider != "" {
-		spec.WildcardTLSSecret = ingress.WildcardTLSSecretName
-	}
-
-	// Let the IDE show this student the messages their admin sends the lab, in the
-	// tab they actually work in. Best-effort: a workspace that has nowhere to poll
-	// is created exactly as before, and the student still sees the messages on the
-	// portal pages.
-	if notifyURL, notifyToken := h.workspaceNotifyAccess(labID, email); notifyURL != "" {
-		spec.NotifyURL = notifyURL
-		spec.NotifyToken = notifyToken
-	}
-
-	if baked, ok := bakedImages[selected.Name]; spec.Devcontainer != nil && ok {
-		// A template with a successful pre-bake skips the build entirely — every
-		// workspace just pulls the baked image, no envbuilder, no in-cluster-cache
-		// auto-provisioning below.
-		spec.Devcontainer.PrebuiltImage = baked.Image
-		spec.Devcontainer.RemoteUser = baked.RemoteUser
-		spec.Devcontainer.PrebuiltRepo = baked.RepoBaked
-	} else if spec.Devcontainer != nil && selected.Devcontainer.UseInClusterCache && spec.Devcontainer.CacheRepo == "" {
-		// An in-cluster registry can stand in for the external one a devcontainer
-		// template's cache_repo would otherwise have to name — only when the
-		// template opted in and left cache_repo blank; an explicit cache_repo
-		// always wins. Best-effort: on failure, fall through and let
-		// EnsureWorkspace fail with today's clear "cache repo empty" outcome
-		// rather than silently starting the build without a cache.
-		if rc, ok := backend.(workspace.RegistryCacheProvider); ok {
-			if repo, err := rc.EnsureBuildCache(r.Context()); err != nil {
-				log.Printf("Failed to provision in-cluster registry cache for lab %s: %v", labID, err)
-			} else {
-				spec.Devcontainer.CacheRepo = repo
-				spec.Devcontainer.Insecure = true
-			}
-		}
-	}
-
-	// Bound concurrent workspace-creation calls: EnsureWorkspace makes several
-	// sequential Kubernetes API calls, so an unbounded burst of students starting
-	// workspaces at once could otherwise hit the cluster's API server all
-	// simultaneously. This smooths it into a steady rate instead.
-	h.workspaceCreateSem <- struct{}{}
-	ws, err := backend.EnsureWorkspace(r.Context(), spec)
-	<-h.workspaceCreateSem
+	ws, err := h.ensureWorkspaceFromTemplate(r.Context(), backend, workspaceRequest{
+		lab: labWorkspaceSettings{
+			labID:             labID,
+			domain:            domain,
+			dnsProvider:       dnsProvider,
+			clusterIssuerName: clusterIssuerName,
+			ingressClassName:  ingressClassName,
+			ingressNamespace:  ingressNamespace,
+			ingressService:    ingressService,
+			bakedImages:       bakedImages,
+		},
+		template: selected,
+		owner:    username,
+		email:    email,
+		token:    password,
+	})
 	if err != nil {
 		// The cause is for the admin, not the student: it can name the lab's
 		// credential Secrets, its namespace and its cluster, and there is nothing in
@@ -4428,6 +4388,9 @@ type TemplateStatus struct {
 	// Disabled reports a template closed to new students
 	// (LabConfig.DisabledTemplates). Its running workspaces are unaffected.
 	Disabled bool
+	// Draft reports a template no student can see yet
+	// (WorkspaceTemplate.Draft), pending an admin trialling and publishing it.
+	Draft bool
 }
 
 // buildTemplateStatus correlates a lab's configured templates with the live
@@ -4474,6 +4437,7 @@ func buildTemplateStatus(templates []WorkspaceTemplate, workspaces []workspace.W
 			IsDevcontainer: t.Devcontainer != nil && t.Devcontainer.Enabled,
 			Owners:         owners[t.Name],
 			Removable:      len(templates) > 1,
+			Draft:          t.Draft,
 		}
 		if baked, ok := bakedImages[t.Name]; ok {
 			status.BakedImage = baked.Image
@@ -4542,6 +4506,9 @@ type WorkspacesViewModel struct {
 	// of Templates are individually closed.
 	LabDisabled bool
 	ClosedCount int
+	// DraftCount is how many of Templates are still drafts, hidden from students
+	// until an admin publishes them.
+	DraftCount int
 	// PromoteTargets lists the existing labs a template can be promoted to; empty
 	// leaves only the "promote to a new lab" path (see promote_new_lab.go), which
 	// needs no target lab and is therefore always offered.
@@ -4621,10 +4588,14 @@ func (h *Handler) buildWorkspacesViewModel(ctx context.Context, job *Job) (*Work
 
 	templateStatuses, unattributed := buildTemplateStatus(templates, workspaces, bakedImages)
 	closedCount := 0
+	draftCount := 0
 	for i := range templateStatuses {
 		if disabledTemplates[templateStatuses[i].Name] {
 			templateStatuses[i].Disabled = true
 			closedCount++
+		}
+		if templateStatuses[i].Draft {
+			draftCount++
 		}
 	}
 
@@ -4652,6 +4623,7 @@ func (h *Handler) buildWorkspacesViewModel(ctx context.Context, job *Job) (*Work
 		History:      history,
 		LabDisabled:  labDisabled,
 		ClosedCount:  closedCount,
+		DraftCount:   draftCount,
 
 		PromoteTargets: h.promoteTargets(labID),
 	}, nil

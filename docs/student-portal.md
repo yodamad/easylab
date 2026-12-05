@@ -181,6 +181,12 @@ The central instance remains where everything is decided and recorded:
   what you see there is current. If the admin is down, the portal keeps it until it is back.
 * **Automatic cleanup** (workspace lifetime, lab deletion date) still runs from the
   central instance.
+* **A template left unpublished** ([a draft](admin-lab-management.md#trial-a-template-before-students-see-it))
+  is copied to the portal like any other template change, and the portal hides it from
+  its students the same way the central instance does — including from a student who
+  already has a workspace on it. A lab whose templates are *all* drafts offers its
+  portal's students nothing to request. **Try it** from the lab's page runs against the
+  lab's cluster, so it works whether or not the lab has a portal.
 * **A scheduled close** ([Close to New Students](admin-lab-management.md#close-it-on-a-schedule))
   is copied to the portal with the rest of the lab, and the portal turns new students away
   when the date passes without asking the central instance. The Closed badge and the audit

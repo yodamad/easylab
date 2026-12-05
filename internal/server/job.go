@@ -148,6 +148,19 @@ type WorkspaceTemplate struct {
 	DiskSize    string            `json:"disk_size,omitempty"`
 	Env         map[string]string `json:"env,omitempty"`
 
+	// Draft hides the template from students: it is not offered in the student
+	// portal and no student can request a workspace on it. An admin can still
+	// launch a trial workspace on it from the lab page to validate it, and
+	// publishes it once satisfied.
+	//
+	// Unlike LabConfig.DisabledTemplates this lives on the template itself. That
+	// is deliberate and the distinction is the point: "closed to new students" is
+	// operational state belonging to one lab, whereas "not yet validated" is a
+	// property of the definition — so it travels with a YAML export and with a
+	// promoted copy, and a template promoted into another lab arrives
+	// unvalidated there too.
+	Draft bool `json:"draft,omitempty"`
+
 	// Ephemeral opts the workspace out of its persistent volume: the student's
 	// files live in an EmptyDir and are lost whenever the pod is rescheduled.
 	// Persistence is the default, so this is the only way to get the old

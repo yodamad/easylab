@@ -294,17 +294,18 @@
                 <div class="templates-panel">
                     <div class="templates-panel-header">
                         <h3 class="templates-panel-title">Templates on this lab</h3>
-                        <span class="templates-panel-hint">{{len .Templates}} configured{{if gt .ClosedCount 0}}, {{.ClosedCount}} closed{{end}}</span>
+                        <span class="templates-panel-hint">{{len .Templates}} configured{{if gt .DraftCount 0}}, {{.DraftCount}} draft{{end}}{{if gt .ClosedCount 0}}, {{.ClosedCount}} closed{{end}}</span>
                     </div>
                     <div class="templates-grid">
                         {{range .Templates}}
-                        <div class="template-status-card{{if .Disabled}} is-closed{{end}}">
+                        <div class="template-status-card{{if .Disabled}} is-closed{{end}}{{if .Draft}} is-draft{{end}}">
                             <div class="template-status-main">
                                 <div class="template-status-info">
                                     <span class="template-status-name">{{.Name}}</span>
                                     {{if .Description}}<span class="template-status-description">{{.Description}}</span>{{end}}
                                     <span class="template-status-meta">{{.IDE}}{{if .Image}} · {{.Image}}{{end}}</span>
                                 </div>
+                                {{if .Draft}}<span class="template-draft-badge">Draft</span>{{end}}
                                 {{if .Disabled}}<span class="template-closed-badge">Closed to new students</span>{{end}}
                                 {{if .HasRunning}}
                                 <span class="template-run-badge is-running">● {{.RunningCount}} running</span>
@@ -320,14 +321,22 @@
                                 <div id="bake-status-{{.Name}}" class="template-bake-status" hx-get="/api/labs/{{$ws.LabID}}/templates/{{.Name}}/bake-status" hx-trigger="load" hx-swap="innerHTML"></div>
                             </div>
                             {{end}}
-                            {{if .Disabled}}
+                            {{if .Draft}}
+                            <p class="template-draft-note">No student can see this template yet. Try it on this lab's cluster, then publish it once it works.</p>
+                            {{else if .Disabled}}
                             <p class="template-closed-note">Students no longer see this template.{{if .HasRunning}} {{.RunningCount}} existing workspace{{if gt .RunningCount 1}}s keep{{else}} keeps{{end}} running.{{end}}</p>
                             {{end}}
                             <div class="template-remove-row">
+                                <button type="button" class="btn btn-secondary btn-sm" data-url="/api/labs/{{$ws.LabID}}/templates/{{.Name}}/try" data-busy="Starting…" onclick="tryTemplate(this)">Try it</button>
+                                {{if .Draft}}
+                                <button type="button" class="btn btn-primary btn-sm" data-url="/api/labs/{{$ws.LabID}}/templates/{{.Name}}/draft" data-draft="false" data-done="Published {{.Name}} to students" onclick="setDraft(this)">Publish to students</button>
+                                {{else}}
+                                <button type="button" class="btn btn-secondary btn-sm" data-url="/api/labs/{{$ws.LabID}}/templates/{{.Name}}/draft" data-draft="true" data-done="{{.Name}} is a draft again, hidden from students" onclick="setDraft(this)">Unpublish</button>
                                 {{if .Disabled}}
                                 <button type="button" class="btn btn-primary btn-sm" data-url="/api/labs/{{$ws.LabID}}/templates/{{.Name}}/availability" data-disabled="false" data-done="Reopened {{.Name}}" onclick="setAvailability(this)">Reopen</button>
                                 {{else}}
                                 <button type="button" class="btn btn-secondary btn-sm" data-url="/api/labs/{{$ws.LabID}}/templates/{{.Name}}/availability" data-disabled="true" data-done="Closed {{.Name}} to new students" onclick="setAvailability(this)">Close to new students</button>
+                                {{end}}
                                 {{end}}
                                 <button type="button" class="btn btn-secondary btn-sm template-promote-trigger" onclick="toggleTemplatePromote(this, true)">Promote</button>
                                 {{if .Removable}}<button type="button" class="btn btn-secondary btn-sm template-remove-trigger" onclick="toggleTemplateRemove(this, true)">Remove</button>{{end}}

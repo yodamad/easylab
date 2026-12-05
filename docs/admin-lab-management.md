@@ -313,6 +313,10 @@ has a dashed border and a **Closed to new students** badge. Its running count st
 as it was, because closing a template leaves its workspaces alone. The panel header
 counts them too, for example "3 configured, 1 closed".
 
+A template that is still a **draft** carries a **Draft** badge and a note saying no
+student can see it yet, and the panel header counts those as well ("3 configured, 1
+draft"). See [Trial a template before students see it](#trial-a-template-before-students-see-it).
+
 > Attribution applies to workspaces **created after this feature shipped**. Any
 > workspace that was already running beforehand has no template recorded and is
 > reported as a small "not attributed to a template" note; it is attributed once
@@ -610,6 +614,11 @@ Only the template's definition is promoted:
   [Pre-baking a devcontainer template](#pre-baking-a-devcontainer-template).
 * **The copy arrives open to students**, even if the template is closed to new
   students on this lab.
+* **A draft stays a draft.** Unlike closing, being a
+  [draft](#trial-a-template-before-students-see-it) is part of the template's own
+  definition, so a draft promoted into another lab arrives hidden there too — it
+  has not been validated on *that* lab's cluster. Trial it there and publish it
+  when it works; publishing the copy does not publish the original.
 * The two templates are independent from then on. Changing or removing one does not
   affect the other.
 
@@ -746,6 +755,53 @@ lab it sits beside that lab's `lab.create`, with the detail `<template> from lab
 <source-lab-id>`. **Detect from cluster** on the promote page records `cluster.detect`,
 as in the wizard, and a dry run records `lab.dry_run` plus `lab.template_promote`.
 
+### Trial a template before students see it
+
+A template is only really finished once a workspace has started from it: the image
+pulls, the repo clones, the startup script succeeds. A **draft** template lets you
+check that on the lab's real cluster with no student able to see it.
+
+Mark one as a draft when you create it — the **Draft** checkbox in the wizard's
+[Templates step](admin-lab-creation.md#the-three-visible-decisions) and in the
+[Add Template drawer](#add-a-template-to-an-existing-lab) — or in YAML with
+[`draft: true`](templates.md#hiding-a-template-until-it-works).
+
+Each card in the **Templates on this lab** panel then offers:
+
+* **Try it** — starts a workspace on that template, owned by you. It is an ordinary
+  workspace: it appears in the lab's workspace list with the usual **Open** and
+  **Delete** actions, and the lab's
+  [workspace lifetime](admin-lab-creation.md#workspace-lifetime) and
+  [idle pause](admin-lab-creation.md#pause-idle-workspaces) apply to it like any
+  other. Clicking **Try it** again reopens the same workspace, and brings it back if
+  it had been paused for inactivity. It works on a published template too, which is
+  the quickest way to reproduce what a student is reporting.
+* **Publish to students** — clears the draft flag. The template appears in the
+  student portal immediately.
+* **Unpublish** — puts a published template back to being a draft. Nothing is
+  deleted: workspaces already running on it keep running, exactly as when closing a
+  template. New students simply stop being offered it.
+
+What a draft means for students:
+
+* It is not in their picker and a request naming it is refused — **including from a
+  student who already has a workspace on it**. That is the difference from closing a
+  template, which deliberately keeps working for the students already on it.
+* It is absent from the student API, so its image, repo, environment variables and
+  startup script are not readable by a logged-in student either.
+* A lab whose every template is a draft disappears from the student portal
+  altogether, the same way a closed lab does — except for students who already have
+  a workspace there.
+* Your trial workspace shows no **Slides** link in the IDE until the template is
+  published, even when the template sets a `resource_link`. That link is served to a
+  workspace on proof of a workspace token rather than of an identity, so a draft's
+  link is not resolved at all while it is a draft.
+
+**Try it**, **Publish to students** and **Unpublish** each take effect immediately,
+with no confirmation, and each is recorded in the [audit log](audit-log.md) —
+`lab.template_try`, `lab.template_publish` and `lab.template_unpublish`. A trial is
+also audited as a workspace creation, like any other workspace.
+
 ### Close a lab or a template to new students
 
 Closing stops new students from joining without touching anyone's work. Use it when a
@@ -755,7 +811,10 @@ participants finish up.
 ![A closed template next to an open one](screens/template-closed.png){width=700}
 
 * **One template**: each card in the **Templates on this lab** panel has a **Close to
-  new students** button.
+  new students** button. A card showing a **Draft** badge does not — no student can
+  see that template in the first place, so closing it would mean nothing; use
+  [Unpublish](#trial-a-template-before-students-see-it) if what you want is to pull
+  a live template back out of the portal.
 * **The whole lab**: the strip at the top of the **Workspaces & Templates** tab has a
   **Close lab to new students** button. A closed lab also shows a **Closed** badge in
   the page header and in the labs list.
@@ -770,6 +829,9 @@ What changes for students:
 * Students who already have a workspace there keep it. It keeps running, it stays on
   their **My workspaces** page, and the closed lab or template still appears in their
   picker, marked as closed, so they can get their link and password back at any time.
+  This is the one thing [Unpublish](#trial-a-template-before-students-see-it) does
+  not do: an unpublished template is hidden from everyone, its own students
+  included, so prefer closing at the end of a session.
 * A closed lab disappears from the [feedback form](feedbacks.md) the same way: only
   students with a workspace on it can still pick it. Collect feedback before closing
   the lab if you want it from everyone.
