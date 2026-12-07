@@ -63,3 +63,21 @@ site/
 
 # Test folder
 internal/server/job-*
+
+# pollen deploys shared agents and skills from JediCouncil/TheJedis — see
+# pollen.yaml. None of it is committed. Those agents carry "Use PROACTIVELY"
+# descriptions and drive a forge chain this project does not ship, so they must
+# not reach a clone that did not ask for them; `mise run pollen:update` opts in.
+# The .pollen.json state files record an absolute path, so they stay out too.
+#
+# Each entry below is a root-anchored path, so it also shadows any future
+# project-owned agent of the same name — remove the line before adding one of
+# your own, or `git add .` will skip your file without comment.
+.claude/agents/po.md
+.claude/agents/architect.md
+.claude/agents/reporter.md
+.claude/agents/challenger.md
+.claude/agents/reviewer.md
+.claude/skills/punisher/
+.claude/agents/.pollen.json
+.claude/skills/.pollen.json
