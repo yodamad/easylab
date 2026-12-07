@@ -470,6 +470,74 @@ func TestLabRequestRouter_DispatchesDraftAndTry(t *testing.T) {
 		"the fall-through route must be distinguishable from the two handlers above, or this test proves nothing")
 }
 
+// The resize route is template-scoped and POST-only, and sits above "/try" and
+// below "/draft" in resolveLabRoute. A template may be called "resources", which
+// must not turn one of its other actions into a resize: its own /draft and
+// /remove paths have to keep resolving to their own routes.
+func TestResolveLabRoute_TemplateResources(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		path   string
+		method string
+		want   labRoute
+	}{
+		{name: "resize a template", path: "/api/labs/job-1/templates/go/resources", method: http.MethodPost, want: routeSetTemplateResources},
+		{name: "resize on the legacy jobs prefix", path: "/api/jobs/job-1/templates/go/resources", method: http.MethodPost, want: routeSetTemplateResources},
+
+		// GET must not reach a write-only endpoint.
+		{name: "GET falls through rather than resizing", path: "/api/labs/job-1/templates/go/resources", method: http.MethodGet, want: routeJobStatus},
+
+		// There is no lab-wide resize.
+		{name: "resources on a lab is not a route", path: "/api/labs/job-1/resources", method: http.MethodPost, want: routeJobStatus},
+
+		// Precedence: a template literally named "resources".
+		{name: "template named resources: publish it", path: "/api/labs/job-1/templates/resources/draft", method: http.MethodPost, want: routeSetTemplateDraft},
+		{name: "template named resources: remove", path: "/api/labs/job-1/templates/resources/remove", method: http.MethodPost, want: routeRemoveTemplate},
+		{name: "template named resources: availability", path: "/api/labs/job-1/templates/resources/availability", method: http.MethodPost, want: routeSetTemplateAvailability},
+		{name: "template named resources: trial it", path: "/api/labs/job-1/templates/resources/try", method: http.MethodPost, want: routeTryTemplate},
+		{name: "template named resources: resize it", path: "/api/labs/job-1/templates/resources/resources", method: http.MethodPost, want: routeSetTemplateResources},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, resolveLabRoute(tt.path, tt.method, ""), "%s %s", tt.method, tt.path)
+		})
+	}
+}
+
+// A missing case in labRequestRouter's switch is silent: the request falls
+// through to the lab-status handler. See TestLabRequestRouter_DispatchesDraftAndTry.
+func TestLabRequestRouter_DispatchesTemplateResources(t *testing.T) {
+	t.Parallel()
+
+	router := labRequestRouter(server.NewHandler(server.NewJobManager(""), nil, nil, nil, nil, nil))
+
+	post := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		router(rec, httptest.NewRequest(http.MethodPost, path, nil))
+		return rec
+	}
+
+	// SetTemplateResources answers an unknown lab with a 200 error toast rather
+	// than a 404, because HTMX does not swap a non-2xx response. That toast is
+	// what identifies the route here.
+	for _, path := range []string{
+		"/api/labs/job-1/templates/go/resources",
+		"/api/jobs/job-1/templates/go/resources",
+	} {
+		rec := post(path)
+		assert.Equal(t, http.StatusOK, rec.Code, path)
+		assert.Contains(t, rec.Body.String(), "no longer exists", path)
+	}
+
+	fellThrough := post("/api/labs/job-1")
+	assert.NotContains(t, fellThrough.Body.String(), "no longer exists",
+		"the fall-through route must be distinguishable from the handler above, or this test proves nothing")
+}
+
 // noStoreByDefault makes "not cacheable" the default for every response, so an
 // endpoint that forgets its own cache headers cannot be heuristically cached by a
 // browser — the trap that kept fixed bugs alive in users' sessions.

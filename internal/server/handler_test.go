@@ -3604,6 +3604,49 @@ func TestBuildTemplateStatus_RemoveFields(t *testing.T) {
 	}
 }
 
+func TestBuildTemplateStatus_Resources(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		template WorkspaceTemplate
+		expected [4]string // CPU, Memory, CPULimit, MemoryLimit
+	}{
+		{
+			name:     "all four carried verbatim",
+			template: WorkspaceTemplate{Name: "go", CPU: "500m", Memory: "1Gi", CPULimit: "1", MemoryLimit: "2Gi"},
+			expected: [4]string{"500m", "1Gi", "1", "2Gi"},
+		},
+		{
+			name:     "blank stays blank",
+			template: WorkspaceTemplate{Name: "go"},
+			expected: [4]string{"", "", "", ""},
+		},
+		{
+			name:     "only limits",
+			template: WorkspaceTemplate{Name: "go", CPULimit: "2", MemoryLimit: "4Gi"},
+			expected: [4]string{"", "", "2", "4Gi"},
+		},
+		{
+			name:     "values are not normalised",
+			template: WorkspaceTemplate{Name: "go", CPU: "0.5", Memory: "1024Mi"},
+			expected: [4]string{"0.5", "1024Mi", "", ""},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			statuses, _ := buildTemplateStatus([]WorkspaceTemplate{tt.template}, nil, nil)
+			require.Len(t, statuses, 1)
+			assert.Equal(t, tt.expected[0], statuses[0].CPU)
+			assert.Equal(t, tt.expected[1], statuses[0].Memory)
+			assert.Equal(t, tt.expected[2], statuses[0].CPULimit)
+			assert.Equal(t, tt.expected[3], statuses[0].MemoryLimit)
+		})
+	}
+}
+
 func TestBuildTemplateStatus_BakedImage(t *testing.T) {
 	bakedAt := time.Date(2026, 3, 4, 12, 0, 0, 0, time.UTC)
 	statuses, _ := buildTemplateStatus([]WorkspaceTemplate{

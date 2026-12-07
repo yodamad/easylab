@@ -203,6 +203,13 @@ workspace_templates:
     `cpu: 2` fails validation — these fields are strings. Write `cpu: "2"`.
     Values with a unit suffix (`500m`, `4Gi`) are already strings and need no quotes.
 
+`cpu`, `memory`, `cpu_limit` and `memory_limit` can be changed after the lab is
+deployed with [**Resize**](admin-lab-management.md#resize-a-template). The change
+applies to new workspaces only; running ones keep their size. On a
+[devcontainer](#devcontainer-workshops) template, set `cpu` and `memory` together or
+leave both blank: the built-in sizing applies only while all four fields are blank, and
+Resize refuses one without the other.
+
 ## Several templates in one lab
 
 Students request **one workspace per template**, so a lab with three templates lets

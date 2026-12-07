@@ -345,6 +345,7 @@
                                 <button type="button" class="btn btn-secondary btn-sm" data-url="/api/labs/{{$ws.LabID}}/templates/{{.Name}}/availability" data-disabled="true" data-done="Closed {{.Name}} to new students" onclick="setAvailability(this)">Close to new students</button>
                                 {{end}}
                                 {{end}}
+                                <button type="button" class="btn btn-secondary btn-sm template-resources-trigger" onclick="toggleTemplateResources(this, true)">Resize</button>
                                 <button type="button" class="btn btn-secondary btn-sm template-promote-trigger" onclick="toggleTemplatePromote(this, true)">Promote</button>
                                 {{if .Removable}}<button type="button" class="btn btn-secondary btn-sm template-remove-trigger" onclick="toggleTemplateRemove(this, true)">Remove</button>{{end}}
                             </div>
@@ -391,6 +392,40 @@
                                 </div>
                             </div>
                             {{end}}
+                            <form class="template-resources-panel" aria-label="Resize {{.Name}}" hx-post="/api/labs/{{$ws.LabID}}/templates/{{.Name}}/resources" hx-target="find .template-resources-result" hx-swap="innerHTML">
+                                <p class="template-remove-text">CPU and Memory are the request; CPU Limit and Memory Limit override the limit independently, and left blank the limit matches the request. Workspaces created from now on get the new size.</p>
+                                {{if .HasRunning}}
+                                <p class="template-remove-text template-resources-warning"><strong>{{.RunningCount}} running workspace{{if gt .RunningCount 1}}s keep their{{else}} keeps its{{end}} old size</strong> and {{if gt .RunningCount 1}}are{{else}}is{{end}} not restarted.</p>
+                                {{end}}
+                                {{if .IsDevcontainer}}
+                                <p class="template-remove-text template-resources-warning">This is a <strong>devcontainer</strong> template. Its built-in sizing — 500m CPU (limit 2), 2Gi memory and a 5Gi ephemeral-storage reservation — applies only while all four fields are blank. <strong>Set any value and that reservation is replaced</strong>, so size CPU and memory together. The next rebuild of the image is sized from these values too.</p>
+                                {{end}}
+                                <div class="secrets-form-row">
+                                    <label>CPU
+                                        <input type="text" name="cpu" value="{{.CPU}}" placeholder="500m" autocomplete="off">
+                                    </label>
+                                </div>
+                                <div class="secrets-form-row">
+                                    <label>Memory
+                                        <input type="text" name="memory" value="{{.Memory}}" placeholder="1Gi" autocomplete="off">
+                                    </label>
+                                </div>
+                                <div class="secrets-form-row">
+                                    <label>CPU Limit
+                                        <input type="text" name="cpu_limit" value="{{.CPULimit}}" placeholder="defaults to CPU" autocomplete="off">
+                                    </label>
+                                </div>
+                                <div class="secrets-form-row">
+                                    <label>Memory Limit
+                                        <input type="text" name="memory_limit" value="{{.MemoryLimit}}" placeholder="defaults to Memory" autocomplete="off">
+                                    </label>
+                                </div>
+                                <div class="template-resources-result" aria-live="polite"></div>
+                                <div class="template-remove-actions">
+                                    <button type="submit" class="btn btn-primary btn-sm">Apply new size</button>
+                                    <button type="button" class="btn btn-secondary btn-sm" onclick="toggleTemplateResources(this, false)">Close</button>
+                                </div>
+                            </form>
                             {{if .Removable}}
                             <div class="template-remove-confirm" role="group" aria-label="Remove {{.Name}}">
                                 {{if .HasRunning}}

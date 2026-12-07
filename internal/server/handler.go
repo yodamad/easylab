@@ -4423,10 +4423,16 @@ func buildLabSummary(job *Job) LabSummary {
 // TemplateStatus summarizes a configured workspace template and how many live
 // student workspaces on the lab were created from it.
 type TemplateStatus struct {
-	Name         string
-	Description  string
-	IDE          string
-	Image        string
+	Name        string
+	Description string
+	IDE         string
+	Image       string
+	// CPU, Memory, CPULimit and MemoryLimit are the template's stored sizes,
+	// verbatim, to pre-fill the resize form. Blank means unset.
+	CPU          string
+	Memory       string
+	CPULimit     string
+	MemoryLimit  string
 	RunningCount int
 	HasRunning   bool
 	// IsDevcontainer gates the "Bake image"/"Rebuild" controls — only devcontainer
@@ -4495,6 +4501,10 @@ func buildTemplateStatus(templates []WorkspaceTemplate, workspaces []workspace.W
 			Description:    t.Description,
 			IDE:            ide,
 			Image:          image,
+			CPU:            t.CPU,
+			Memory:         t.Memory,
+			CPULimit:       t.CPULimit,
+			MemoryLimit:    t.MemoryLimit,
 			RunningCount:   n,
 			HasRunning:     n > 0,
 			IsDevcontainer: t.Devcontainer != nil && t.Devcontainer.Enabled,

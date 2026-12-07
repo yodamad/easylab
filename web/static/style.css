@@ -8269,6 +8269,71 @@ details[open] > .secrets-summary::after {
     margin: 0;
 }
 
+/* Resize a template's CPU/memory: the same in-card panel as promote. */
+.template-resources-panel {
+    display: none;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.6rem 0.75rem;
+    border-left: 3px solid var(--primary-color);
+    background: color-mix(in srgb, var(--primary-color) 6%, transparent);
+    border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.template-status-card.is-resizing {
+    border-color: var(--primary-color);
+}
+
+.templates-grid:has(.is-resizing) {
+    align-items: start;
+}
+
+.template-status-card.is-resizing .template-remove-row {
+    display: none;
+}
+
+.template-status-card.is-resizing .template-resources-panel {
+    display: flex;
+}
+
+.template-resources-panel .secrets-form-row label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.template-resources-panel .secrets-form-row input {
+    width: 100%;
+    text-transform: none;
+    letter-spacing: normal;
+}
+
+/* Running workspaces are not resized: the one fact the admin must not miss. */
+.template-resources-warning {
+    padding: 0.4rem 0.6rem;
+    border-left: 3px solid var(--warning);
+    background: color-mix(in srgb, var(--warning) 12%, transparent);
+    border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.template-resources-result:empty {
+    display: none;
+}
+
+/* The server-rendered toast stays inside the card; the default one is
+   fixed-position and self-dismissing. */
+.template-resources-result .toast {
+    position: static;
+    animation: none;
+    min-width: 0;
+    max-width: none;
+    margin: 0;
+    padding: 0.5rem 0.7rem;
+    font-size: 0.82rem;
+    box-shadow: none;
+    overflow-wrap: anywhere;
+}
+
 /* The second destination: a lab that does not exist yet. Sits at the foot of the
    panel, separated from the target-lab fields above it, because it leaves the
    page rather than submitting them. */

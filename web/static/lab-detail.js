@@ -682,6 +682,10 @@ function submitUploadTemplate(event) {
 // toggleTemplateRemove opens or closes a template card's inline confirmation.
 function toggleTemplateRemove(button, open) {
     var card = button.closest('.template-status-card');
+    // The resize panel hides .template-remove-row too, so leaving it open would
+    // mean closing this one focuses a display:none trigger. See
+    // toggleTemplateResources.
+    if (open) card.classList.remove('is-resizing');
     card.classList.toggle('is-confirming', open);
     var focusTarget = open
         ? card.querySelector('.template-remove-actions .btn-danger')
@@ -697,12 +701,32 @@ function toggleTemplateRemove(button, open) {
 // that one has neither a result region nor a select — hence the null guards.
 function toggleTemplatePromote(button, open) {
     var card = button.closest('.template-status-card');
+    // See the note in toggleTemplateRemove: the resize panel hides the same row.
+    if (open) card.classList.remove('is-resizing');
     card.classList.toggle('is-promoting', open);
     var result = card.querySelector('.template-promote-result');
     if (!open && result) result.textContent = '';
     var focusTarget = open
         ? card.querySelector('.template-promote-panel select, .template-promote-panel a.btn')
         : card.querySelector('.template-remove-row .template-promote-trigger');
+    if (focusTarget) focusTarget.focus();
+}
+
+// toggleTemplateResources opens or closes a template card's resize panel. The
+// panel posts itself with HTMX; closing it clears the last outcome.
+//
+// Opening closes the card's other two panels first. All three hide
+// .template-remove-row, so leaving one of them open would mean closing this one
+// focuses a display:none trigger and drops focus to <body>.
+function toggleTemplateResources(button, open) {
+    var card = button.closest('.template-status-card');
+    if (open) card.classList.remove('is-promoting', 'is-confirming');
+    card.classList.toggle('is-resizing', open);
+    var result = card.querySelector('.template-resources-result');
+    if (!open && result) result.textContent = '';
+    var focusTarget = open
+        ? card.querySelector('.template-resources-panel input')
+        : card.querySelector('.template-remove-row .template-resources-trigger');
     if (focusTarget) focusTarget.focus();
 }
 
