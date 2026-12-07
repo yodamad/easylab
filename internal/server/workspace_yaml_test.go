@@ -446,7 +446,8 @@ func TestMarshalWorkspaceTemplatesYAML_RoundTrip(t *testing.T) {
 				"editor.fontSize":        float64(14),
 				"files.exclude":          map[string]any{"**/.git": true},
 			},
-			Env: map[string]string{"FOO": "bar"},
+			AutoRunTasks: true,
+			Env:          map[string]string{"FOO": "bar"},
 			Sidecars: []WorkspaceSidecar{{
 				Name:  "db",
 				Image: "postgres:16",
@@ -637,7 +638,7 @@ func TestWorkspaceTemplatesYAMLSkeleton_DocumentsEverySupportedKey(t *testing.T)
 	keys := []string{
 		"name", "image", "git_repo", "git_branch", "git_folder", "cpu",
 		"memory", "cpu_limit", "memory_limit", "disk_size", "startup_script",
-		"dotfiles_repo", "extensions",
+		"dotfiles_repo", "extensions", "auto_run_tasks",
 		"env", "sidecars", "mounts", "devcontainer",
 		"git_auth_secret", "image_pull_secrets",
 	}

@@ -298,6 +298,7 @@ it is optional.
 * **Startup Script** — shell commands run (best-effort) on start, *before* the IDE opens: install tools, configure the shell, run a bootstrap. Failures are shown in `kubectl logs` but never block the workspace from opening. Every student pays this cost on every start, so bake anything slow into an image instead.
 * **Dotfiles Repository** — cloned to `~/.dotfiles`; its `install.sh` / `setup.sh` / `bootstrap.sh` is run if present.
 * **Extensions** — comma-separated VS Code extension IDs installed on start. VS Code editors only.
+* **Run the repository's folder-open tasks automatically** (checkbox) — runs the `"runOn": "folderOpen"` tasks of the repo's `.vscode/tasks.json` as soon as the IDE opens. It turns workspace trust off for the **whole IDE session**, so any folder a student clones later also runs its own folder-open tasks unprompted. It reaches new workspaces only; recreate an existing one to apply it. Hidden for an AI-agent template. See [Automatic tasks on open](templates.md#automatic-tasks-on-open).
 * **Environment Variables** — passed to the workspace container.
 
 **Image & private access**

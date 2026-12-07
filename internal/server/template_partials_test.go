@@ -84,6 +84,7 @@ var formBuilderFields = []string{
 	"template_0_startup_script",
 	"template_0_dotfiles_repo",
 	"template_0_extensions",
+	"template_0_auto_run_tasks",
 }
 
 // The devcontainer importer's controls, by element id.

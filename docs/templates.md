@@ -63,6 +63,7 @@ validation instead of silently shipping a lab without its image.
 | `dotfiles_repo` | string | Cloned to `~/.dotfiles`; its `install.sh` / `setup.sh` / `bootstrap.sh` runs if present. |
 | `extensions` | list | VS Code extension IDs installed on start. |
 | `vscode_settings` | map | VS Code settings written to the student's user `settings.json` on first start. See [VS Code settings](#vs-code-settings). |
+| `auto_run_tasks` | bool | Run the repository's `.vscode/tasks.json` folder-open tasks as soon as the IDE opens. Default `false`; code-server only. Turns workspace trust off for the whole session. See [Automatic tasks on open](#automatic-tasks-on-open). |
 | `env` | map | Environment variables for the workspace container. |
 | `sidecars` | list | Extra containers in the pod: `name`, `image`, `ports`, `env`, `privileged`, `capabilities`. |
 | `mounts` | list | Existing ConfigMaps/Secrets: `type` (`configmap` \| `secret`), `name`, `path`. Mounted **read-only**. |
@@ -410,16 +411,19 @@ workspace_templates:
   - name: focused
     vscode_settings:
       chat.disableAIFeatures: true
-      security.workspace.trust.enabled: false
       editor.fontSize: 14
       files.exclude:
         "**/node_modules": true
 ```
 
 The settings are written to code-server's user settings file
-(`~/.local/share/code-server/User/settings.json`) before the IDE starts. All
-setting scopes work there, including application-scoped ones such as
-`security.workspace.trust.enabled`.
+(`~/.local/share/code-server/User/settings.json`) before the IDE starts. Do not
+rely on it for application-scoped settings such as
+`security.workspace.trust.enabled`: code-server does not reliably honour them
+from the settings file (see
+[coder/code-server#5288](https://github.com/coder/code-server/issues/5288)).
+To turn workspace trust off, use
+[`auto_run_tasks`](#automatic-tasks-on-open).
 
 - **The file is only written when it does not exist yet.** On a persistent
   workspace that means the first start: a student who changes a setting keeps
@@ -429,6 +433,38 @@ setting scopes work there, including application-scoped ones such as
   with no name, or a value that is not a mapping, is rejected in the editor.
 - **Importing a devcontainer** fills `vscode_settings` from its
   `customizations.vscode.settings` — see [Importing a devcontainer](#importing-a-devcontainer).
+
+## Automatic tasks on open
+
+```yaml
+workspace_templates:
+  - name: tasks
+    git_repo: https://gitlab.com/yodamad/workshop.git
+    auto_run_tasks: true
+```
+
+With `auto_run_tasks: true`, the tasks in the repository's `.vscode/tasks.json`
+marked `"runOn": "folderOpen"` run as soon as the student's IDE opens. It is
+off by default, applies to code-server only, and is rejected for
+`ide: openchamber`.
+
+VS Code runs no automatic task in an untrusted workspace, whatever
+`task.allowAutomaticTasks` says, so the option does two things: it starts
+code-server with `--disable-workspace-trust`, and it seeds
+`task.allowAutomaticTasks: "on"` in the user `settings.json` (only written when
+that file does not exist yet, see [VS Code settings](#vs-code-settings)).
+
+!!! warning "Workspace trust is off for the whole session"
+    Turning trust off is not limited to the workshop repository. Every folder
+    opened in that workspace, including anything the student clones later,
+    runs its own folder-open tasks without asking whether they trust its
+    authors. Enable it only for labs whose students work on content you control.
+
+- **A template's own `vscode_settings` wins.** An explicit
+  `task.allowAutomaticTasks: "off"` there is preserved, which gives a lab with
+  trust disabled and no automatic tasks.
+- **New workspaces only.** An existing workspace's Deployment is never
+  rewritten, so recreate the workspace to pick the option up.
 
 ## Everything together
 

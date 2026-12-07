@@ -75,6 +75,7 @@ func specFromTemplate(req workspaceRequest) workspace.Spec {
 		DotfilesRepo:     t.DotfilesRepo,
 		Extensions:       t.Extensions,
 		VSCodeSettings:   t.VSCodeSettings,
+		AutoRunTasks:     t.AutoRunTasks,
 		Sidecars:         toWorkspaceSidecars(t.Sidecars),
 		Mounts:           toWorkspaceMounts(t.Mounts),
 		ImagePullSecrets: t.ImagePullSecrets,

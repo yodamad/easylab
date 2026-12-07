@@ -49,6 +49,11 @@ func TestParseWorkspaceTemplatesYAML_OpenChamber(t *testing.T) {
 			wantInErr: "vscode_settings",
 		},
 		{
+			name:      "auto_run_tasks is a VS Code concept",
+			yaml:      base + "    auto_run_tasks: true\n",
+			wantInErr: "auto_run_tasks",
+		},
+		{
 			name:      "devcontainer builds need an injectable bundle",
 			yaml:      base + "    git_repo: https://example.com/r.git\n    devcontainer:\n      enabled: true\n      cache_repo: r.example.com/c\n",
 			wantInErr: "devcontainer",
@@ -140,6 +145,7 @@ func TestValidateIDEFeatures_CodeServerUnaffected(t *testing.T) {
 				IDE:            ide,
 				Extensions:     []string{"golang.go"},
 				VSCodeSettings: map[string]any{"editor.fontSize": 14},
+				AutoRunTasks:   true,
 				GitFolder:      "exercises",
 				Env:            map[string]string{"OPENCHAMBER_UI_PASSWORD": "irrelevant here"},
 			})

@@ -639,7 +639,7 @@ func parseNodeSelectorFromForm(r *http.Request, keyField, valueField string) map
 // Expects template_N_name, template_N_ide, template_N_image, template_N_git_repo,
 // template_N_cpu, template_N_memory, template_N_cpu_limit, template_N_memory_limit,
 // template_N_disk_size, template_N_draft, template_N_ephemeral,
-// template_N_storage_class, template_N_home_dir,
+// template_N_storage_class, template_N_home_dir, template_N_auto_run_tasks,
 // repeated template_N_env_name / template_N_env_value pairs,
 // and repeated template_N_nodeselector_key / template_N_nodeselector_value pairs.
 func parseWorkspaceTemplatesFromForm(r *http.Request) []WorkspaceTemplate {
@@ -671,6 +671,7 @@ func parseWorkspaceTemplatesFromForm(r *http.Request) []WorkspaceTemplate {
 			StartupScript: getFormValue(r, fmt.Sprintf("template_%d_startup_script", i)),
 			DotfilesRepo:  getFormValue(r, fmt.Sprintf("template_%d_dotfiles_repo", i)),
 			Extensions:    splitList(getFormValue(r, fmt.Sprintf("template_%d_extensions", i))),
+			AutoRunTasks:  getFormValue(r, fmt.Sprintf("template_%d_auto_run_tasks", i)) != "",
 			GitAuthSecret: getFormValue(r, fmt.Sprintf("template_%d_git_auth_secret", i)),
 		}
 

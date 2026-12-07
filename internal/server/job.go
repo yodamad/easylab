@@ -204,6 +204,18 @@ type WorkspaceTemplate struct {
 	// student's own changes are kept). Filled from a devcontainer's
 	// customizations.vscode.settings at import, or set in the template YAML.
 	VSCodeSettings map[string]any `json:"vscode_settings,omitempty"`
+	// AutoRunTasks makes the workshop repo's folder-open tasks (.vscode/tasks.json
+	// with "runOn": "folderOpen") run as soon as the student's IDE opens. It takes
+	// both of the steps VS Code requires for that, which is why it is one option
+	// rather than two: the IDE is started with --disable-workspace-trust, and
+	// task.allowAutomaticTasks is seeded to "on". Automatic tasks never run in an
+	// untrusted workspace whatever that setting says, so the setting alone would do
+	// nothing. The consequence of the pair is worth stating: the flag turns trust
+	// off for the whole IDE session, so every folder in that workspace — including
+	// one the student clones later — runs its own tasks without anyone being asked
+	// to trust its authors. Opt-in for that reason, and VS Code-only (see
+	// validateIDEFeatures).
+	AutoRunTasks bool `json:"auto_run_tasks,omitempty"`
 	// Sidecars are additional containers in the workspace pod (e.g. a database),
 	// reachable from the IDE at localhost:<port>.
 	Sidecars []WorkspaceSidecar `json:"sidecars,omitempty"`

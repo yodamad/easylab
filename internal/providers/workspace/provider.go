@@ -236,6 +236,14 @@ type Spec struct {
 	// when that file does not exist yet.
 	VSCodeSettings map[string]any
 
+	// AutoRunTasks lets the workspace's repo run its own folder-open tasks on
+	// start, which takes two things the IDE layer owns: the trust feature turned
+	// off, and task.allowAutomaticTasks set to "on" (see codeServerStartArgs and
+	// effectiveUserSettings in the kube backend). Both follow from this one field
+	// because VS Code runs no automatic task in an untrusted workspace, so neither
+	// half is any use alone.
+	AutoRunTasks bool
+
 	// ImagePullSecrets name dockerconfigjson Secrets in the workspace namespace the
 	// kubelet pulls this workspace's images with (workspace image, sidecars, init
 	// containers). The devcontainer build pulls from inside the pod instead, so its
