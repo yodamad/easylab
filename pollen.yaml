@@ -1,0 +1,27 @@
+# Shared Claude Code agents and skills, deployed from JediCouncil/TheJedis.
+#
+# What this deploys is deliberately NOT committed — see the pollen block in
+# .gitignore and "Shared agents from TheJedis" in CLAUDE.md. Opting in is a
+# per-clone choice: `mise run pollen:update`. TheJedis is public, so no
+# credentials are needed. Pollen has no lockfile, so this file is the lock.
+#
+# REVIEWING A CHANGE HERE
+#
+# Changing `repo` or `revision` below replaces five Claude Code agent files and
+# a skill on every opted-in clone, where they are read as instructions. Those
+# files are gitignored, so this is the only place the change is visible. An MR
+# touching either line must quote, and be reviewed on:
+#
+#   git log --oneline <old>..<new>
+#   git diff <old>..<new> -- agents/ skills/
+version: 2
+clients: claude-code
+repos:
+  # Changing either line below ships agent instructions nobody has read, unless
+  # the MR quotes the TheJedis log and diff — see REVIEWING A CHANGE HERE above.
+  - repo: https://gitlab.com/jedicouncil/TheJedis.git
+    revision: 5dd1619deddba70eb399592688f48a95f51e1ac2 # v0.2.0
+    agents:
+      - path: agents
+    skills:
+      - path: skills

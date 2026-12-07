@@ -291,7 +291,60 @@ Delegate to this project's subagents in `.claude/agents/` without being asked. T
 - Before commit or merge, when a change touches handlers, auth flows, templates, credential handling or dependencies -> `security-reviewer`
 - Running the Playwright suite, or retaking documentation screenshots -> `e2e-runner`, only when I ask for it (screenshots belong to the deferred documentation pass, never to the implementation response)
 - Committing, branching, pushing or opening a merge request, only once I have asked for that operation -> `git-ops`. Pass it the intent of the change and the attribution trailers to append.
+- Never `reporter` for any of that, if you have opted into the shared TheJedis agents -> see *Shared agents from TheJedis* below. It pushes and opens a merge request on sight, which is exactly what this project gates behind an explicit ask.
 
-The other agents in `.claude/agents/` (`go-backend`, `guardrails-checker`, `kube-workspace-ops`, `penetration-tester`) apply per their own descriptions.
+The other agents this project ships (`go-backend`, `guardrails-checker`, `kube-workspace-ops`, `penetration-tester`) apply per their own descriptions.
 
 Do the work inline when it is a single lookup or a small edit. Do not fall back to a generic agent just to satisfy this rule.
+
+### Shared agents from TheJedis (not in this repo)
+
+`pollen.yaml` can deploy five further agents — `po`, `architect`, `reporter`,
+`challenger`, `reviewer` — plus the `punisher` skill, from the public
+`jedicouncil/TheJedis` project, using [pollen](https://github.com/groupbees/pollen).
+
+They are **deliberately not committed here**, so a fresh clone does not have
+them and nothing in this project depends on them. Opting in is per-clone:
+
+```sh
+mise run pollen:update    # installs pollen if missing; no credentials needed
+mise run pollen:check     # is my copy stale against the pin?
+mise run pollen:outdated  # a newer TheJedis release?
+```
+
+Avoid a bare `mise install` — `mise.toml` says why, and what the lockfile does
+and does not protect.
+
+Because the deployed files are gitignored, **git will never tell you your copy
+is stale.** If someone bumps the pin in `pollen.yaml`, `git pull` changes
+nothing on disk and `git status` stays clean. `pollen:check` is what notices;
+`pollen:outdated` will not, because it compares the pin against TheJedis
+release tags rather than against your disk.
+
+If you have opted in, three things matter.
+
+**Do not edit those files.** `pollen update` overwrites them. Change them in
+TheJedis, then move the pin in `pollen.yaml`.
+
+**This project's own agents still win here** — they say nothing about being
+proactive while four of the shared five say "Use PROACTIVELY", so the shared
+ones would otherwise be picked first:
+
+- Commits, branches, pushes, merge requests -> `git-ops`, never `reporter`.
+- Security review -> `security-reviewer`. `challenger` is wider (correctness and
+  quality as well as security); use it only when you want that wider sweep.
+- Writing tests or docs -> `test-and-docs`. `reviewer` is read-only and cannot
+  write either; it only judges whether they are good enough.
+- Infrastructure design -> `infra-architect`, which knows this project's Pulumi
+  and Kubernetes layout. It overlaps `architect`, which does not.
+- `po` is the only one with no local counterpart. If you ever write a
+  project-owned agent under one of the five shared names, remove that path from
+  the pollen block in `.gitignore` first, or `git add .` will skip it without
+  comment.
+
+**They need a binary this project does not ship.** All five shell out to
+`~/.claude/bin/forge` to open the chain's issue, open its merge request and
+record verdicts. Neither this repo, nor pollen, nor mise installs it, and the
+agents do not document a fallback for its absence. Without it `po`, `architect`,
+`challenger` and `reviewer` still produce their analysis and only lose the trail;
+`reporter` produces nothing useful, since the merge request *is* its output.

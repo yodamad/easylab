@@ -1,0 +1,71 @@
+# Tool versions for this project, managed by mise — https://mise.jdx.dev
+#
+#   mise run pollen:update    deploy the shared agents and skills (see pollen.yaml)
+#   mise run pollen:check     is this clone's copy stale against the pin?
+#   mise run pollen:outdated  is there a newer TheJedis release than the pin?
+#
+# Any of those installs pollen first if it is missing, so there is no separate
+# install step. Avoid a bare `mise install`: it installs every tool in the
+# active config set, including anything pinned in your own ~/.config/mise, so it
+# can fail on something unrelated to this project.
+#
+# Only pollen is pinned here, deliberately. Go, Python and Node stay on whatever
+# the Makefile and CI already resolve; declaring them here would change how
+# everyone builds this project, which is a separate decision.
+
+# `github:`, `lockfile`, and lockfile_version 4 are all used below. An older
+# mise reports an unknown backend rather than "upgrade mise", and no pipeline
+# here would catch it. This is the oldest version the setup was verified on, not
+# the oldest that could work.
+min_version = "2026.11.2"
+
+[settings]
+# Record each release asset's sha256 in mise.lock, and commit the lock.
+#
+# Know what this does NOT give you. An explicit `MISE_LOCKED=1 mise install
+# 'github:groupbees/pollen'` is refused if the lock lacks an entry — verified.
+# But the install that `mise run` performs implicitly, before a task body, is
+# NOT governed by the lock, and nothing this file can contain changes that:
+# `locked` in project settings, a task `env`, a task `tools` key and even
+# MISE_LOCKED in the parent environment were all tried, and each still installed
+# a version absent from the lock. `locked_scopes` cannot help either — mise
+# ignores it outside global config, on purpose ("ignored for security reasons").
+#
+# So the exposure is a re-cut 0.8.0 release, or a platform the lock does not
+# cover. If that matters to you, install once yourself and skip the implicit
+# install thereafter:
+#
+#   MISE_LOCKED=1 mise install 'github:groupbees/pollen'
+#   mise run --skip-tools pollen:update
+#
+# mise reports checking the recorded digests on a locked install; that they are
+# enforced on mismatch is documented behaviour, not something tested here.
+lockfile = true
+
+[tools]
+# pollen deploys the shared agents and skills declared in pollen.yaml. Use the
+# `github:` backend, not the deprecated `ubi:`.
+"github:groupbees/pollen" = "0.8.0"
+
+# Every pollen task sets GIT_TERMINAL_PROMPT=0. TheJedis is public, so pollen
+# needs no credentials; if it ever stops being public, git returns 401 and must
+# fail rather than sit waiting for a username at the terminal. Note this stops
+# the prompt, not a credential helper or GIT_ASKPASS, either of which could
+# answer silently and fetch with whatever personal credentials it holds for the
+# host. It is set per task rather than in a top-level [env] so that it does not
+# interfere with your own git commands in this directory.
+
+[tasks."pollen:update"]
+description = "Deploy the shared agents and skills from JediCouncil/TheJedis"
+env = { GIT_TERMINAL_PROMPT = "0" }
+run = "pollen update"
+
+[tasks."pollen:check"]
+description = "Report whether this clone's deployed agents match the pin"
+env = { GIT_TERMINAL_PROMPT = "0" }
+run = "pollen update --dry-run"
+
+[tasks."pollen:outdated"]
+description = "Report a TheJedis release newer than the pin in pollen.yaml"
+env = { GIT_TERMINAL_PROMPT = "0" }
+run = "pollen outdated"
