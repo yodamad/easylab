@@ -262,6 +262,14 @@ var TemplateEditor = (function () {
             if (openchamber) node.value = '';
             node.disabled = openchamber;
         });
+        // A checkbox is cleared by unchecking it, never by blanking its value:
+        // value="true" is what the parser looks for, so a checked box with an
+        // empty value would post as unchecked and the change would be silent.
+        var autoTasks = row.querySelector('input[type="checkbox"][data-field="auto_run_tasks"]');
+        if (autoTasks) {
+            if (openchamber) autoTasks.checked = false;
+            autoTasks.disabled = openchamber;
+        }
         var home = row.querySelector('[data-field="home_dir"]');
         if (home) {
             if (!openchamber) home.value = '';
@@ -313,6 +321,12 @@ var TemplateEditor = (function () {
         lines.push(fieldChecked(row, 'ephemeral')
             ? 'Ephemeral — the student’s work is lost whenever the pod moves'
             : (fieldValue(row, 'disk_size') || DEFAULT_DISK) + ' volume — the student’s work is kept');
+
+        // Worth its own line rather than hiding in "Plus …": it is the one option
+        // here that runs the repository's own code without asking the student.
+        if (fieldChecked(row, 'auto_run_tasks')) {
+            lines.push('Runs the repository’s folder-open tasks on start; workspace trust is off');
+        }
 
         var extras = [];
         [

@@ -1052,7 +1052,18 @@ func ideStartArgs(spec workspace.Spec, p ideProfile) []string {
 // codeServerStartArgs binds code-server to the pod's port and opens the
 // student's folder, which is code-server's positional argument.
 func codeServerStartArgs(spec workspace.Spec, p ideProfile) []string {
-	return []string{"--bind-addr", fmt.Sprintf("0.0.0.0:%d", p.port), "--auth", "password", openFolder(spec, p)}
+	args := []string{"--bind-addr", fmt.Sprintf("0.0.0.0:%d", p.port), "--auth", "password"}
+	// VS Code runs no automatic task in an untrusted workspace, so a lab that
+	// wants its repo's folder-open tasks to start on their own needs trust out of
+	// the way — and the only thing that reliably turns it off in code-server is
+	// this flag. It is session-scoped, so it is passed on every start rather than
+	// written into the student's home once.
+	if spec.AutoRunTasks {
+		args = append(args, "--disable-workspace-trust")
+	}
+	// The folder is positional: it stays last, or code-server reads the flag
+	// after it as a second folder.
+	return append(args, openFolder(spec, p))
 }
 
 // openChamberEnv is OpenChamber's environment beyond its password.
@@ -1117,7 +1128,7 @@ func setupSteps(spec workspace.Spec, p ideProfile) string {
 	// validation rejects the combination up front, so this is the backstop for a
 	// lab saved before that rule existed.
 	if p.supportsUserSettings {
-		if line := userSettingsStep(spec.VSCodeSettings); line != "" {
+		if line := userSettingsStep(effectiveUserSettings(spec)); line != "" {
 			b.WriteString(line)
 		}
 	}
@@ -1133,6 +1144,43 @@ func setupSteps(spec workspace.Spec, p ideProfile) string {
 	// Last, so a template's own extensions are installed whatever this one does.
 	b.WriteString(notifyExtensionStep(spec, p))
 	return b.String()
+}
+
+// autoRunTasksSettingKey is the VS Code setting that decides whether a folder's
+// "runOn": "folderOpen" tasks run without asking. Its values are the strings
+// "on" and "off": a JSON boolean there is ignored, silently, which in a workshop
+// is the worst way to learn a setting was wrong.
+const autoRunTasksSettingKey = "task.allowAutomaticTasks"
+
+// effectiveUserSettings returns the settings to seed the IDE's user
+// settings.json with: the template's own, plus what a template option implies.
+//
+// Only Spec.AutoRunTasks adds anything today, and it adds the second half of
+// what an automatic task needs — the first being the trust flag in
+// codeServerStartArgs. The two are one option precisely because each is inert
+// without the other.
+//
+// A template's own value wins, decided on the key being present rather than on
+// what it holds: vscode_settings accepts any JSON value, so an admin who wrote
+// the key at all meant it — "off" included, which is how a lab keeps automatic
+// tasks off while still starting the IDE with trust disabled.
+//
+// The template's map is never written to. specFromTemplate passes the map stored
+// on the job itself, so merging in place would persist into the lab's job file
+// and into its templates export.
+func effectiveUserSettings(spec workspace.Spec) map[string]any {
+	if !spec.AutoRunTasks {
+		return spec.VSCodeSettings
+	}
+	if _, ok := spec.VSCodeSettings[autoRunTasksSettingKey]; ok {
+		return spec.VSCodeSettings
+	}
+	out := make(map[string]any, len(spec.VSCodeSettings)+1)
+	for k, v := range spec.VSCodeSettings {
+		out[k] = v
+	}
+	out[autoRunTasksSettingKey] = "on"
+	return out
 }
 
 // userSettingsStep returns the line that seeds the IDE's user settings.json, or

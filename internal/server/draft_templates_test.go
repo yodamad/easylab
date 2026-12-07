@@ -989,7 +989,14 @@ func TestTryTemplate_ResumesAPausedTrial(t *testing.T) {
 
 	assert.Equal(t, []string{"ws-admin"}, backend.StartCalls, "a paused trial is started again")
 
+	// TryTemplate records lab.template_try after workspace.resume, each from its
+	// own goroutine (see recordAudit). Waiting only for the resume entry lets
+	// that second write land after the test has returned, once t.TempDir()'s
+	// cleanup has emptied the directory: AuditStore.Record opens the file with
+	// O_CREATE, recreating audit.jsonl, and RemoveAll then fails the test with
+	// "directory not empty". Waiting for the last entry closes that window.
 	entries := waitForAuditEntry(t, as, "workspace.resume")
+	waitForAuditEntry(t, as, "lab.template_try")
 	require.Len(t, entries, 1)
 	assert.Equal(t, "admin", entries[0].Role)
 	assert.Equal(t, labID, entries[0].LabID)
@@ -1119,6 +1126,7 @@ func fullyPopulatedTemplate() WorkspaceTemplate {
 		DotfilesRepo:     "https://github.com/you/dotfiles",
 		Extensions:       []string{"golang.go"},
 		VSCodeSettings:   map[string]any{"editor.fontSize": 14},
+		AutoRunTasks:     true,
 		Sidecars:         []WorkspaceSidecar{{Name: "db", Image: "postgres:16"}},
 		Mounts:           []WorkspaceMount{{Type: "configmap", Name: "cfg", Path: "/etc/cfg"}},
 		ImagePullSecrets: []string{"regcred"},

@@ -67,6 +67,11 @@ workspace_templates:
     # vscode_settings:                           # written to the IDE's user settings.json on
     #   editor.fontSize: 14                      # first start (kept if the student edits it)
     #   chat.disableAIFeatures: true
+    # auto_run_tasks: true                       # run the repo's .vscode/tasks.json folder-open
+    #                                             # tasks on start. Turns workspace trust off for
+    #                                             # the whole IDE session, which is what VS Code
+    #                                             # requires to run a task unasked. Reaches new
+    #                                             # workspaces only; recreate an existing one
     # env:                                       # passed to the workspace container
     #   FOO: bar
     # node_selector:                             # pins workspace pods to nodes with these labels
@@ -441,6 +446,9 @@ func validateIDEFeatures(where string, t WorkspaceTemplate) error {
 	}
 	if len(t.VSCodeSettings) > 0 {
 		return fmt.Errorf("%s: vscode_settings needs a VS Code-based ide — %q reads none", where, workspace.IDEOpenChamber)
+	}
+	if t.AutoRunTasks {
+		return fmt.Errorf("%s: auto_run_tasks needs a VS Code-based ide — %q has neither workspace trust nor tasks to run", where, workspace.IDEOpenChamber)
 	}
 	if t.Devcontainer != nil && t.Devcontainer.Enabled {
 		return fmt.Errorf("%s: devcontainer needs an ide that ships a relocatable server bundle to inject into the built image — %q does not", where, workspace.IDEOpenChamber)

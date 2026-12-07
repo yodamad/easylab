@@ -563,6 +563,13 @@
                     <input type="text" name="template_0_extensions" data-field="extensions" placeholder="golang.go, ms-python.python">
                     <small>Comma-separated VS Code extension IDs installed on start.</small>
                 </div>
+                <div class="form-checkboxes ws-vscode-only">
+                    <label class="checkbox-label">
+                        <input type="checkbox" name="template_0_auto_run_tasks" data-field="auto_run_tasks" value="true">
+                        Run the repository's folder-open tasks automatically
+                    </label>
+                    <small>For an exercises repo whose <code>.vscode/tasks.json</code> marks a task <code>"runOn": "folderOpen"</code>. VS Code runs no task on its own in a workspace the user has not trusted, so this also starts the IDE with <code>--disable-workspace-trust</code>: trust is then off for <strong>every</strong> folder in that workspace, including anything the student clones later, and such a folder's tasks run without them being asked whether they trust its authors. Only reaches workspaces created after you set it: an existing workspace's pod is never rewritten, so it has to be recreated.</small>
+                </div>
                 <div class="template-variables-section">
                     <div class="template-variables-header">
                         <label>Environment Variables</label>

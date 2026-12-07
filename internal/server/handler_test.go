@@ -2173,6 +2173,30 @@ func TestParseWorkspaceTemplatesFromForm_GitShallow(t *testing.T) {
 	}
 }
 
+func TestParseWorkspaceTemplatesFromForm_AutoRunTasks(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		form     map[string][]string
+		expected bool
+	}{
+		{name: "unchecked", form: map[string][]string{"template_0_name": {"t"}}, expected: false},
+		{name: "checked", form: map[string][]string{"template_0_name": {"t"}, "template_0_auto_run_tasks": {"true"}}, expected: true},
+		// What a checkbox the editor cleared but still submitted would look like.
+		{name: "submitted empty", form: map[string][]string{"template_0_name": {"t"}, "template_0_auto_run_tasks": {""}}, expected: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			req := httptest.NewRequest("POST", "/", nil)
+			req.Form = tt.form
+			templates := parseWorkspaceTemplatesFromForm(req)
+			require.Len(t, templates, 1)
+			assert.Equal(t, tt.expected, templates[0].AutoRunTasks)
+		})
+	}
+}
+
 func TestParseWorkspaceTemplatesFromForm_WithEnv(t *testing.T) {
 	req := httptest.NewRequest("POST", "/", nil)
 	req.Form = map[string][]string{
