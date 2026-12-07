@@ -787,6 +787,7 @@ const (
 	routeSetTemplateAvailability
 	routeSetLabAvailability
 	routeSetTemplateDraft
+	routeSetTemplateResources
 	routeTryTemplate
 	routeBakeTemplate
 	routeBakeTemplateStatus
@@ -865,6 +866,8 @@ func resolveLabRoute(path, method, format string) labRoute {
 	// neither needs the two-step ordering the availability pair above does.
 	case strings.Contains(path, "/templates/") && strings.HasSuffix(path, "/draft") && method == http.MethodPost:
 		return routeSetTemplateDraft
+	case strings.Contains(path, "/templates/") && strings.HasSuffix(path, "/resources") && method == http.MethodPost:
+		return routeSetTemplateResources
 	case strings.Contains(path, "/templates/") && strings.HasSuffix(path, "/try") && method == http.MethodPost:
 		return routeTryTemplate
 	// bake-status must be matched before the plainer /bake below, which
@@ -947,6 +950,8 @@ func labRequestRouter(h *server.Handler) http.HandlerFunc {
 			h.SetLabAvailability(w, r)
 		case routeSetTemplateDraft:
 			h.SetTemplateDraft(w, r)
+		case routeSetTemplateResources:
+			h.SetTemplateResources(w, r)
 		case routeTryTemplate:
 			h.TryTemplate(w, r)
 		case routeBakeTemplate:

@@ -802,6 +802,42 @@ with no confirmation, and each is recorded in the [audit log](audit-log.md) —
 `lab.template_try`, `lab.template_publish` and `lab.template_unpublish`. A trial is
 also audited as a workspace creation, like any other workspace.
 
+### Resize a template
+
+Each card in the **Templates on this lab** panel of a completed lab has a **Resize**
+button. It opens a form in the card to change the template's CPU and memory after the
+lab is deployed:
+
+* **CPU** and **Memory** are the request.
+* **CPU Limit** and **Memory Limit** override the limit independently. Left blank, the
+  limit equals the request.
+
+A blank field means unset. Each submission of **Apply new size** replaces all four
+values, it is not a patch: submit with all four blank and they are cleared. The fields
+start with the template's current values.
+
+The new size applies **only to workspaces created afterwards**. Workspaces that are
+already running keep their old size and are not restarted; the form states how many are
+running. To resize them, delete them and let the students create new ones.
+
+A **devcontainer** template has two more rules:
+
+* The sizes also size the next [image rebuild](#pre-baking-a-devcontainer-template).
+* Its built-in sizing (500m CPU with a limit of 2, 2Gi memory, and a 5Gi
+  ephemeral-storage reservation) applies only while all four fields are blank. Setting
+  any value replaces that reservation. For this reason the form refuses a CPU without a
+  Memory, or a Memory without a CPU.
+
+The form also refuses a value that is not a valid quantity, zero or negative, a limit
+lower than its request, a memory unit in a CPU field (`2Gi` in **CPU**) and a CPU unit
+in a memory field (`500m` in **Memory**). The error shows as a toast and nothing is
+saved.
+
+Resizing is only available on a `completed` lab. A failed lab is edited as a whole
+through [retry with an edited configuration](#retry-or-recreate-a-lab).
+
+The [audit log](audit-log.md) records each resize as `lab.template_resources`.
+
 ### Close a lab or a template to new students
 
 Closing stops new students from joining without touching anyone's work. Use it when a
