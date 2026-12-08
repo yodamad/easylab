@@ -382,6 +382,72 @@ var TemplateEditor = (function () {
             var container = row.querySelector(sel);
             if (container) container.innerHTML = '';
         });
+        resetSlidesSources(row);
+    }
+
+    // ---- The slides choice --------------------------------------------------
+    // "No slides / Link to slides / Build slides" is screen state, not a field
+    // the server reads: it decides which of resource_link and slides_repo carry
+    // a value. Because only one can, the admin never has to learn that a pasted
+    // link outranks a deck EasyLab built — the form cannot express both at once.
+
+    function showSlidesError(scope, show) {
+        var node = scope.querySelector('[data-slides-error]');
+        if (node) node.hidden = !show;
+    }
+
+    // The unchosen branches are disabled, not emptied. FormData skips a disabled
+    // field, so exactly one of resource_link and slides_repo can ever reach the
+    // server — and an admin who flips between "link" and "build" still finds what
+    // they typed when they flip back. Disabling also makes the repo input's
+    // `required` inert until "build" is the live choice, which is what lets the
+    // wizard's own step gate report it with no new error mechanism.
+    function setSlidesSource(scope, choice) {
+        if (!scope) return;
+        scope.querySelectorAll('[data-slides-choice]').forEach(function (btn) {
+            btn.classList.toggle('selected', btn.getAttribute('data-slides-choice') === choice);
+        });
+        scope.querySelectorAll('[data-slides-panel]').forEach(function (panel) {
+            var chosen = panel.getAttribute('data-slides-panel') === choice;
+            panel.hidden = !chosen;
+            panel.querySelectorAll('input, select, textarea').forEach(function (node) {
+                node.disabled = !chosen;
+            });
+        });
+        showSlidesError(scope, false);
+    }
+
+    // The selected button is the state: nothing about the choice is posted, so
+    // the form-mode contract is exactly what it was before the picker existed.
+    function slidesChoice(scope) {
+        var selected = scope && scope.querySelector('[data-slides-choice].selected');
+        return selected ? selected.getAttribute('data-slides-choice') : 'none';
+    }
+
+    function applySlidesSources(root) {
+        (root || document).querySelectorAll('[data-slides-source]').forEach(function (scope) {
+            setSlidesSource(scope, slidesChoice(scope));
+        });
+    }
+
+    // A form.reset() restores values but not a selected class, so every surface
+    // that reopens a blank editor has to say so explicitly.
+    function resetSlidesSources(root) {
+        (root || document).querySelectorAll('[data-slides-source]').forEach(function (scope) {
+            setSlidesSource(scope, 'none');
+        });
+    }
+
+    // For the two surfaces the browser will not check for us: the drawer's form
+    // is novalidate, and the import posts before any form submit happens. Build
+    // with no repository would otherwise fail in the cluster minutes after the
+    // admin walked away from the screen that could still fix it.
+    function slidesSourceValid(scope) {
+        if (!scope) return true;
+        var repo = (scope.querySelector('[data-field="slides_repo"]') || {}).value || '';
+        var missing = slidesChoice(scope) === 'build' && !repo.trim();
+        showSlidesError(scope, missing);
+        return !missing;
     }
 
     // The row remembers which starting point put its values there, so switching
@@ -492,6 +558,13 @@ var TemplateEditor = (function () {
             if (touched) group.open = true;
         });
 
+        // A starting point that carries a link has answered the slides question
+        // too. Without this the value sits in a field the picker still has
+        // disabled, and the lab is created with no link at all.
+        if (preset.resource_link) {
+            setSlidesSource(row.querySelector('[data-slides-source]'), 'link');
+        }
+
         renderSummary(row);
     }
 
@@ -586,12 +659,17 @@ var TemplateEditor = (function () {
                 formMode.querySelectorAll('.template-row').forEach(function (row) {
                     setTemplateIDE(row, rowIDE(row));
                 });
+                // The slides choice gates its fields the same way, so the blanket
+                // re-enable above undid it too. Without this the unchosen branch
+                // comes back and a lab is created with both a link and a deck.
+                applySlidesSources(formMode);
             }
         }
         if (dcMode) {
             dcMode.querySelectorAll('input, select, textarea').forEach(function (field) {
                 field.disabled = mode !== 'devcontainer';
             });
+            if (mode === 'devcontainer') applySlidesSources(dcMode);
         }
         var yamlArea = el('templates_yaml');
         if (yamlArea) yamlArea.disabled = useForm;
@@ -685,6 +763,14 @@ var TemplateEditor = (function () {
         // every imported template the same name — and names must be unique in a lab.
         var templateName = ((el('devcontainer_template_name') || {}).value || '').trim();
         if (!templateName) { importMessage('error', 'Template name is required.'); return; }
+        // This panel posts before any form submit, so the browser never checks
+        // the repository input's `required` for us.
+        var slidesPicker = el('templates-devcontainer-mode') &&
+            el('templates-devcontainer-mode').querySelector('[data-slides-source]');
+        if (!slidesSourceValid(slidesPicker)) {
+            importMessage('error', 'Add the repository holding the slides, or pick another slides option.');
+            return;
+        }
 
         var gitNames = config.gitCredentialNames() || [];
         var registryNames = config.registryCredentialNames() || [];
@@ -692,7 +778,25 @@ var TemplateEditor = (function () {
         var body = new FormData();
         body.append('template_name', templateName);
         body.append('template_description', (el('devcontainer_template_description') || {}).value || '');
-        body.append('template_resource_link', (el('devcontainer_template_resource_link') || {}).value || '');
+        // The slides choice is one shared partial, so these are read out of the
+        // devcontainer panel by field rather than by id: the same markup serves
+        // the form row, which the wizard clones and where ids would collide.
+        var slides = el('templates-devcontainer-mode');
+        function slidesField(field) {
+            if (!slides) return '';
+            var node = slides.querySelector('[data-field="' + field + '"]');
+            return node && node.value ? node.value.trim() : '';
+        }
+        // Only the chosen branch is sent, so the generated YAML carries a link or
+        // a deck but never both — the same guarantee disabling gives the form row.
+        var choice = slidesChoice(slidesPicker);
+        body.append('template_resource_link', choice === 'link' ? slidesField('resource_link') : '');
+        if (choice === 'build') {
+            body.append('slides_repo', slidesField('slides_repo'));
+            body.append('slides_branch', slidesField('slides_branch'));
+            body.append('slides_folder', slidesField('slides_folder'));
+            body.append('slides_auth_secret', slidesField('slides_auth_secret'));
+        }
         body.append('source', devcontainerSource);
         body.append('git_repo', (el('devcontainer_git_repo') || {}).value || '');
         body.append('git_branch', (el('devcontainer_git_branch') || {}).value || '');
@@ -769,6 +873,18 @@ var TemplateEditor = (function () {
 
     function init(options) {
         Object.keys(options || {}).forEach(function (key) { config[key] = options[key]; });
+
+        // Delegated: the wizard clones template rows, and a listener bound to the
+        // buttons of the first row would not reach the ones it clones later.
+        document.addEventListener('click', function (ev) {
+            var target = ev.target;
+            if (!target || !target.closest) return;
+            var btn = target.closest('[data-slides-choice]');
+            if (!btn) return;
+            setSlidesSource(btn.closest('[data-slides-source]'),
+                btn.getAttribute('data-slides-choice'));
+        });
+        resetSlidesSources();
 
         on('templates-mode-form', function () { setTemplatesMode('form'); });
         on('templates-mode-devcontainer', function () {
@@ -852,6 +968,9 @@ var TemplateEditor = (function () {
         renderSummary: renderSummary,
         applyPreset: applyPreset,
         templatesFormData: templatesFormData,
+        applySlidesSources: applySlidesSources,
+        resetSlidesSources: resetSlidesSources,
+        slidesSourceValid: slidesSourceValid,
         setTemplatesMode: setTemplatesMode,
         setDevcontainerSource: setDevcontainerSource,
         setDevcontainerConfigSource: setDevcontainerConfigSource,

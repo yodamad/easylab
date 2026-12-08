@@ -204,11 +204,7 @@
             <small>Shown to students when picking a template. Left blank, the picker falls back to showing the IDE, resources and repo instead.</small>
         </div>
 
-        <div class="form-group">
-            <label for="devcontainer_template_resource_link">Resource link (Optional)</label>
-            <input type="url" id="devcontainer_template_resource_link" placeholder="https://… (slides, workshop website)">
-            <small>Link to this template's slides or website. Students see it when picking a template and on their workspace.</small>
-        </div>
+        {{template "template-slides-source" "devcontainer"}}
 
         <div class="form-group">
             <label>Read the devcontainer from</label>
@@ -455,8 +451,7 @@
             <div class="ut-step-body">
                 <input type="text" name="template_0_name" data-field="name" class="ut-name-input"{{if .}} value="default"{{else}} placeholder="e.g. docker-workspace" autocomplete="off"{{end}} required>
                 <input type="text" name="template_0_description" data-field="description" class="ut-name-input" placeholder="Description (optional) — what this template provides">
-                <input type="url" name="template_0_resource_link" data-field="resource_link" class="ut-name-input" placeholder="Slides / website link (optional) — https://…">
-                <small>Students see all of these when they pick a workspace, and can open the link from their workspace. The name must be unique within the lab.</small>
+                <small>Students see both when they pick a workspace. The name must be unique within the lab.</small>
                 <label class="checkbox-label">
                     <input type="checkbox" name="template_0_draft" data-field="draft" value="true">
                     Draft — hidden from students until you publish it
@@ -499,6 +494,15 @@
                     Shallow clone — faster start, no git history
                 </label>
                 <small>Cloned once, on the student's first start. Leave it empty for a workspace students fill themselves.</small>
+            </div>
+        </div>
+        <div class="ut-step">
+            <div class="ut-step-header">
+                <span class="ut-step-number" aria-hidden="true">4</span>
+                <span class="ut-step-label">Slides</span>
+            </div>
+            <div class="ut-step-body">
+                {{template "template-slides-source" "template_0"}}
             </div>
         </div>
         <details class="template-advanced ws-group">
@@ -583,28 +587,6 @@
             </div>
         </details>
         <details class="template-advanced ws-group">
-            <summary>Slides<span class="ws-group-hint">Build a SliDesk deck from git and host it with the lab</span></summary>
-            <div class="template-advanced-body">
-                <div class="form-group">
-                    <label>Slides Repository (Optional)</label>
-                    <input type="text" name="template_0_slides_repo" data-field="slides_repo" placeholder="https://gitlab.com/you/talk.git">
-                    <small>A git repository holding a <a href="https://slidesk.dev" target="_blank" rel="noopener">SliDesk</a> deck. EasyLab clones it into the lab's cluster, builds it with <code>slidesk save</code>, and serves it at <code>slides-&lt;template&gt;.&lt;lab domain&gt;</code>. Students then see it as this template's <strong>Slides</strong> link, so there is no need to host the deck yourself.</small>
-                </div>
-                <div class="form-row">
-                    <input type="text" name="template_0_slides_branch" data-field="slides_branch" class="ut-name-input" placeholder="branch (default branch)">
-                    <input type="text" name="template_0_slides_folder" data-field="slides_folder" class="ut-name-input" placeholder="folder holding main.sdf">
-                </div>
-                <div class="form-group">
-                    <label>Slides git credential (Optional)</label>
-                    <select name="template_0_slides_auth_secret" data-field="slides_auth_secret" class="template-git-cred-select">
-                        <option value="">None</option>
-                    </select>
-                    <small>Which credential unlocks a private slides repository. Left as None, the template's own Git credential is used.</small>
-                </div>
-                <small>Leave the repository empty to keep pasting a link to slides you host elsewhere, in <strong>Resource link</strong> above — a link set there always wins over a deck built here.</small>
-            </div>
-        </details>
-        <details class="template-advanced ws-group">
             <summary>Image &amp; private access<span class="ws-group-hint">Run your own image, or clone a private repo</span></summary>
             <div class="template-advanced-body">
                 <div class="form-group">
@@ -666,6 +648,83 @@
                 </div>
             </div>
         </details>
+    </div>
+</div>
+{{end}}
+
+
+{{/* One template's slides: none, a link the admin already hosts, or a deck
+     EasyLab builds from a git repo. It replaces the separate resource-link and
+     slides-repository fields, so which one wins is a choice on screen rather
+     than a precedence rule the admin has to know.
+
+     . is the field name prefix: "template_0" in the form row, whose inputs the
+     wizard submits and reindexes, and "devcontainer" in the import panel, whose
+     inputs its own JS reads and posts. Those devcontainer_ names are ignored by
+     the lab handler and do not match the template_ reindex regex, so one partial
+     can serve both. It deliberately emits no ids: the wizard clones this row and
+     only rewrites names, so ids here would collide between templates. */}}
+{{define "template-slides-source"}}
+<div class="ws-source-picker slides-source" data-slides-source>
+    {{/* The form row sits under a numbered "Slides" step header that already says
+         this; the import panel has no step chrome, so there the question is the
+         only thing naming the choice. */}}
+    {{if eq . "devcontainer"}}<span class="ws-source-picker-label">Does this template come with slides?</span>{{end}}
+    <div class="button-group">
+        <button type="button" class="source-button selected" data-slides-choice="none">
+            <span class="source-icon">&#9898;</span>
+            <div class="source-content">
+                <span class="source-title">No slides</span>
+                <span class="source-description">Students get the workspace on its own</span>
+            </div>
+        </button>
+        <button type="button" class="source-button" data-slides-choice="link">
+            <span class="source-icon">&#128279;</span>
+            <div class="source-content">
+                <span class="source-title">Link to slides</span>
+                <span class="source-description">Point students at a deck you already host</span>
+            </div>
+        </button>
+        <button type="button" class="source-button" data-slides-choice="build">
+            <span class="source-icon">&#128736;</span>
+            <div class="source-content">
+                <span class="source-title">Build slides</span>
+                <span class="source-description">EasyLab builds a SliDesk deck from git</span>
+            </div>
+        </button>
+    </div>
+    {{/* Both panels ship disabled, and setSlidesSource enables only the chosen one.
+         The guarantee that one template sends a link or a deck but never both is
+         what disabling buys, so the served markup starts where that holds rather
+         than relying on the JS having run: if init never reaches this row, nothing
+         here is submitted, instead of a hidden required repo blocking the form with
+         an error the browser cannot focus. Do not drop these. */}}
+    <div class="slides-source-panel" data-slides-panel="link" hidden>
+        <div class="form-group">
+            <label>Link to the slides</label>
+            <input type="url" name="{{.}}_resource_link" data-field="resource_link" placeholder="https://… (slides or workshop website)" disabled>
+            <small>Students see it when they pick this template, and can open it from their workspace.</small>
+        </div>
+    </div>
+
+    <div class="slides-source-panel" data-slides-panel="build" hidden>
+        <div class="form-group">
+            <label>Slides repository</label>
+            <input type="text" name="{{.}}_slides_repo" data-field="slides_repo" placeholder="https://gitlab.com/you/talk.git" required disabled>
+            <small>A git repository holding a <a href="https://slidesk.dev" target="_blank" rel="noopener">SliDesk</a> deck. EasyLab builds it in the lab's cluster and serves it at <code>slides-&lt;template&gt;.&lt;lab domain&gt;</code>, where students open it as this template's <strong>Slides</strong> link.</small>
+            <p class="slides-source-error" data-slides-error hidden>Add the repository holding the deck, or pick another option above.</p>
+        </div>
+        <div class="form-row">
+            <input type="text" name="{{.}}_slides_branch" data-field="slides_branch" class="ut-name-input" placeholder="branch (default branch)" disabled>
+            <input type="text" name="{{.}}_slides_folder" data-field="slides_folder" class="ut-name-input" placeholder="folder holding main.sdf" disabled>
+        </div>
+        <div class="form-group">
+            <label>Slides git credential (optional)</label>
+            <select name="{{.}}_slides_auth_secret" data-field="slides_auth_secret" class="template-git-cred-select" disabled>
+                <option value="">None</option>
+            </select>
+            <small>Which credential unlocks a private slides repository. Left as None, the template's own Git credential is used.</small>
+        </div>
     </div>
 </div>
 {{end}}

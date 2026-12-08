@@ -2410,6 +2410,11 @@ if (btnAddTemplate && templateRowTmpl) {
         templatesContainer.appendChild(newRow);
         reindexTemplateRows();
         updateRowSourceVisibility(newRow);
+        // The clone comes from the <template>, so its slides fields carry the markup's
+        // state: panels hidden but inputs still enabled. That would leave the build
+        // repository's `required` live on a field nobody can see, blocking submit with
+        // an error the browser cannot focus. Gate it to the picker's own "No slides".
+        TemplateEditor.applySlidesSources(newRow);
         // The clone ships with a bare picker; fill it from the defined credentials.
         refreshGitCredentialOptions();
     });

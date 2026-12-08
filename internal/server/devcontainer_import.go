@@ -195,6 +195,10 @@ func devcontainerTemplate(res devcontainer.Result, r *http.Request) WorkspaceTem
 		// ResourceLink is only rendered into the returned YAML here; it is
 		// validated when the wizard or drawer submits that YAML.
 		ResourceLink: strings.TrimSpace(getFormValue(r, "template_resource_link")),
+		// The same slides choice the form row offers. The editor sends at most
+		// one of a link and a deck, so these two never both carry a value here.
+		// Rendered into the YAML only; validateSlides runs when that is submitted.
+		Slides: slidesFromForm(r, ""),
 		// The IDE is injected onto a volume the build leaves alone, so it is the
 		// admin's choice rather than anything the devcontainer.json dictates.
 		IDE:         strings.TrimSpace(getFormValue(r, "ide")),
