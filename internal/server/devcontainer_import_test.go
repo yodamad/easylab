@@ -129,6 +129,50 @@ func TestDetectDevcontainer_GitAuthSecretIsBakedIn(t *testing.T) {
 	assert.Equal(t, "gitcred", templates[0].GitAuthSecret)
 }
 
+func TestDetectDevcontainer_SlidesAreBakedIn(t *testing.T) {
+	t.Parallel()
+
+	got := postDevcontainerUpload(t, "devcontainer.json", []byte(`{"name":"Talk","image":"rust:1"}`), url.Values{
+		"git_repo":           {"https://gitlab.com/org/exercises.git"},
+		"cache_repo":         {"registry.example.com/cache"},
+		"slides_repo":        {"https://gitlab.com/org/talk.git"},
+		"slides_branch":      {"main"},
+		"slides_folder":      {"talks/intro"},
+		"slides_auth_secret": {"deckcred"},
+	})
+
+	// The import panel is the wizard's default path, so a deck chosen there has to
+	// survive into the YAML it generates — otherwise the admin fills the field in
+	// and the lab is created without any slides at all.
+	templates, err := parseWorkspaceTemplatesYAML(got.TemplatesYAML)
+	require.NoError(t, err)
+	require.Len(t, templates, 1)
+	require.NotNil(t, templates[0].Slides)
+	assert.Equal(t, "https://gitlab.com/org/talk.git", templates[0].Slides.Repo)
+	assert.Equal(t, "main", templates[0].Slides.Branch)
+	assert.Equal(t, "talks/intro", templates[0].Slides.Folder)
+	assert.Equal(t, "deckcred", templates[0].Slides.AuthSecret)
+}
+
+func TestDetectDevcontainer_WithoutSlidesStaysNil(t *testing.T) {
+	t.Parallel()
+
+	got := postDevcontainerUpload(t, "devcontainer.json", []byte(`{"name":"Plain","image":"rust:1"}`), url.Values{
+		"git_repo":   {"https://gitlab.com/org/exercises.git"},
+		"cache_repo": {"registry.example.com/cache"},
+	})
+
+	// No repository means no deck, never an empty block: an export of this lab has
+	// to stay re-importable, and parseWorkspaceTemplatesYAML rejects a slides entry
+	// with nothing to build.
+	assert.NotContains(t, got.TemplatesYAML, "slides:")
+
+	templates, err := parseWorkspaceTemplatesYAML(got.TemplatesYAML)
+	require.NoError(t, err)
+	require.Len(t, templates, 1)
+	assert.Nil(t, templates[0].Slides)
+}
+
 func TestDetectDevcontainer_RegistryAuthSecretIsBakedIn(t *testing.T) {
 	t.Parallel()
 

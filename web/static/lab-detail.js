@@ -565,6 +565,9 @@ function showUploadTemplateModal(labId, labName, existingCsv) {
     TemplateEditor.setTemplatesMode('devcontainer');
     TemplateEditor.setDevcontainerSource('git');
     TemplateEditor.setDevcontainerCacheMode('in-cluster');
+    // form.reset() puts the values back but leaves the selected button alone, so
+    // a drawer reopened after a deck was configured would still read "Build slides".
+    TemplateEditor.resetSlidesSources();
 
     utLoadCredentials(labId);
 
@@ -633,6 +636,13 @@ function submitUploadTemplate(event) {
         var nameEl = document.querySelector('#templates-form-mode [name="template_0_name"]');
         if (!nameEl || !nameEl.value.trim()) {
             utShowError('Template name is required.');
+            return;
+        }
+        // This form is novalidate, so the repository input's `required` never
+        // fires here the way it does in the wizard.
+        var slidesPicker = document.querySelector('#templates-form-mode [data-slides-source]');
+        if (!TemplateEditor.slidesSourceValid(slidesPicker)) {
+            utShowError('Add the repository holding the slides, or pick another slides option.');
             return;
         }
         var formPanel = utEl('templates-form-mode');

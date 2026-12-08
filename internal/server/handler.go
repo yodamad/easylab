@@ -727,15 +727,24 @@ func parseWorkspaceTemplatesFromForm(r *http.Request) []WorkspaceTemplate {
 // the slides reconcile; taking it from a request would let a replayed form claim a
 // deck exists at an address nothing served.
 func parseSlidesFromForm(r *http.Request, i int) *SlidesConfig {
-	repo := strings.TrimSpace(getFormValue(r, fmt.Sprintf("template_%d_slides_repo", i)))
+	return slidesFromForm(r, fmt.Sprintf("template_%d_", i))
+}
+
+// slidesFromForm reads one template's deck from prefixed form fields. The wizard
+// numbers its rows, so it passes "template_<i>_"; the devcontainer import panel
+// describes a single template and passes "". The prefix is the only difference
+// between them, and the rule above — no repo means nil, never an empty struct —
+// lives here so both inherit it rather than restating it and drifting apart.
+func slidesFromForm(r *http.Request, prefix string) *SlidesConfig {
+	repo := strings.TrimSpace(getFormValue(r, prefix+"slides_repo"))
 	if repo == "" {
 		return nil
 	}
 	return &SlidesConfig{
 		Repo:       repo,
-		Branch:     strings.TrimSpace(getFormValue(r, fmt.Sprintf("template_%d_slides_branch", i))),
-		Folder:     strings.TrimSpace(getFormValue(r, fmt.Sprintf("template_%d_slides_folder", i))),
-		AuthSecret: strings.TrimSpace(getFormValue(r, fmt.Sprintf("template_%d_slides_auth_secret", i))),
+		Branch:     strings.TrimSpace(getFormValue(r, prefix+"slides_branch")),
+		Folder:     strings.TrimSpace(getFormValue(r, prefix+"slides_folder")),
+		AuthSecret: strings.TrimSpace(getFormValue(r, prefix+"slides_auth_secret")),
 	}
 }
 
