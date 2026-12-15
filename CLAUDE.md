@@ -305,7 +305,8 @@ which deploys seven further agents — `po`, `architect`, `reporter`,
 from the public `jedicouncil/TheJedis` project at the commit `pollen.yaml`
 pins, using [pollen](https://github.com/groupbees/pollen). The hook installs
 pollen through mise, held to the checksums in `mise.lock`. Without mise, or
-offline, the session starts without them and says so in one line.
+offline, the session starts anyway and says in one line that they were not
+deployed, or not refreshed if an earlier session left a copy.
 
 They are **deliberately not committed here**: `pollen.yaml` is the lock, and
 nothing in this project depends on them. The same by hand:
