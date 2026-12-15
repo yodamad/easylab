@@ -291,7 +291,7 @@ Delegate to this project's subagents in `.claude/agents/` without being asked. T
 - Before commit or merge, when a change touches handlers, auth flows, templates, credential handling or dependencies -> `security-reviewer`
 - Running the Playwright suite, or retaking documentation screenshots -> `e2e-runner`, only when I ask for it (screenshots belong to the deferred documentation pass, never to the implementation response)
 - Committing, branching, pushing or opening a merge request, only once I have asked for that operation -> `git-ops`. Pass it the intent of the change and the attribution trailers to append.
-- Never `reporter` for any of that, if you have opted into the shared TheJedis agents -> see *Shared agents from TheJedis* below. It pushes and opens a merge request on sight, which is exactly what this project gates behind an explicit ask.
+- Never `reporter` for any of that: it pushes and opens a merge request on sight, which this project gates behind an explicit ask. See *Shared agents from TheJedis* below.
 
 The other agents this project ships (`go-backend`, `guardrails-checker`, `kube-workspace-ops`, `penetration-tester`) apply per their own descriptions.
 
@@ -299,12 +299,22 @@ Do the work inline when it is a single lookup or a small edit. Do not fall back 
 
 ### Shared agents from TheJedis (not in this repo)
 
-`pollen.yaml` can deploy five further agents — `po`, `architect`, `reporter`,
-`challenger`, `reviewer` — plus the `punisher` skill, from the public
-`jedicouncil/TheJedis` project, using [pollen](https://github.com/groupbees/pollen).
+A Claude Code session here starts by running `.claude/hooks/session-start.sh`,
+which deploys seven further agents — `po`, `architect`, `reporter`,
+`challenger`, `reviewer`, `finaliser`, `cleaner` — plus the `punisher` skill,
+from the public `jedicouncil/TheJedis` project at the commit `pollen.yaml`
+pins, using [pollen](https://github.com/groupbees/pollen). The hook installs
+pollen through mise, held to the checksums in `mise.lock`. Without mise, or
+offline, the session starts anyway and says in one line that they were not
+deployed, or not refreshed if an earlier session left a copy.
 
-They are **deliberately not committed here**, so a fresh clone does not have
-them and nothing in this project depends on them. Opting in is per-clone:
+That hook is why `.claude/settings.json` is committed. Keep your own settings in
+`.claude/settings.local.json`, which stays ignored. A personal `settings.json`
+from before the hook has to move there **before** you pull the hook: git
+overwrites an ignored file without a word, and it cannot be recovered.
+
+The agents and the skill are **deliberately not committed here**: `pollen.yaml` is the lock, and
+nothing in this project depends on them. The same by hand:
 
 ```sh
 mise run pollen:update    # installs pollen if missing; no credentials needed
@@ -315,36 +325,40 @@ mise run pollen:outdated  # a newer TheJedis release?
 Avoid a bare `mise install` — `mise.toml` says why, and what the lockfile does
 and does not protect.
 
-Because the deployed files are gitignored, **git will never tell you your copy
-is stale.** If someone bumps the pin in `pollen.yaml`, `git pull` changes
-nothing on disk and `git status` stays clean. `pollen:check` is what notices;
-`pollen:outdated` will not, because it compares the pin against TheJedis
-release tags rather than against your disk.
+The deployed files are gitignored, so **git never shows a change of agents**: a
+new pin in `pollen.yaml` reaches your disk at the next session start or
+`pollen:update`. `pollen:check` says whether your copy is stale;
+`pollen:outdated` only compares the pin with TheJedis release tags.
 
-If you have opted in, three things matter.
+Three things matter.
 
 **Do not edit those files.** `pollen update` overwrites them. Change them in
 TheJedis, then move the pin in `pollen.yaml`.
 
 **This project's own agents still win here** — they say nothing about being
-proactive while four of the shared five say "Use PROACTIVELY", so the shared
+proactive while five of the shared seven say "Use PROACTIVELY", so the shared
 ones would otherwise be picked first:
 
 - Commits, branches, pushes, merge requests -> `git-ops`, never `reporter`.
+- Merging a merge request -> only when I ask for it. `finaliser` refuses in any
+  case unless this clone has opted in with
+  `git config --local claude.forge.automerge true`; do not set that here.
+- `cleaner` -> only when I ask for it. It reports what a finished branch left
+  on this machine and deletes almost nothing.
 - Security review -> `security-reviewer`. `challenger` is wider (correctness and
   quality as well as security); use it only when you want that wider sweep.
 - Writing tests or docs -> `test-and-docs`. `reviewer` is read-only and cannot
   write either; it only judges whether they are good enough.
 - Infrastructure design -> `infra-architect`, which knows this project's Pulumi
   and Kubernetes layout. It overlaps `architect`, which does not.
-- `po` is the only one with no local counterpart. If you ever write a
-  project-owned agent under one of the five shared names, remove that path from
-  the pollen block in `.gitignore` first, or `git add .` will skip it without
-  comment.
+- `po` has no local counterpart. If you ever write a project-owned agent under
+  one of the seven shared names, remove that path from the pollen block in
+  `.gitignore` first, or `git add .` will skip it without comment.
 
-**They need a binary this project does not ship.** All five shell out to
-`~/.claude/bin/forge` to open the chain's issue, open its merge request and
-record verdicts. Neither this repo, nor pollen, nor mise installs it, and the
-agents do not document a fallback for its absence. Without it `po`, `architect`,
-`challenger` and `reviewer` still produce their analysis and only lose the trail;
-`reporter` produces nothing useful, since the merge request *is* its output.
+**They need a binary this project does not ship.** All seven shell out to
+`~/.claude/bin/forge` to open the chain's issue, open its merge request, record
+verdicts, merge and tidy up. Neither this repo, nor pollen, nor mise installs
+it; TheJedis' README says how. Without it `po`, `architect`, `challenger` and
+`reviewer` still produce their analysis and only lose the trail; `reporter`,
+`finaliser` and `cleaner` produce nothing useful, since the forge is their
+output.
