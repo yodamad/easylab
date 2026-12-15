@@ -60,14 +60,16 @@ site/
 .claude/agents/*
 !.claude/agents/*.md
 !.claude/skills/
+# The session-start hook is shared; settings.local.json stays personal.
+!.claude/settings.json
+!.claude/hooks/
 
 # Test folder
 internal/server/job-*
 
-# pollen deploys shared agents and skills from JediCouncil/TheJedis — see
-# pollen.yaml. None of it is committed. Those agents carry "Use PROACTIVELY"
-# descriptions and drive a forge chain this project does not ship, so they must
-# not reach a clone that did not ask for them; `mise run pollen:update` opts in.
+# pollen deploys shared agents and skills from JediCouncil/TheJedis at session
+# start — see pollen.yaml and .claude/hooks/session-start.sh. None of it is
+# committed: pollen.yaml is the lock.
 # The .pollen.json state files record an absolute path, so they stay out too.
 #
 # Each entry below is a root-anchored path, so it also shadows any future
@@ -78,6 +80,8 @@ internal/server/job-*
 .claude/agents/reporter.md
 .claude/agents/challenger.md
 .claude/agents/reviewer.md
+.claude/agents/finaliser.md
+.claude/agents/cleaner.md
 .claude/skills/punisher/
 .claude/agents/.pollen.json
 .claude/skills/.pollen.json
