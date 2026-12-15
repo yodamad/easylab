@@ -291,7 +291,7 @@ Delegate to this project's subagents in `.claude/agents/` without being asked. T
 - Before commit or merge, when a change touches handlers, auth flows, templates, credential handling or dependencies -> `security-reviewer`
 - Running the Playwright suite, or retaking documentation screenshots -> `e2e-runner`, only when I ask for it (screenshots belong to the deferred documentation pass, never to the implementation response)
 - Committing, branching, pushing or opening a merge request, only once I have asked for that operation -> `git-ops`. Pass it the intent of the change and the attribution trailers to append.
-- Never `reporter` for any of that -> see *Shared agents from TheJedis* below. It pushes and opens a merge request on sight, which is exactly what this project gates behind an explicit ask.
+- Never `reporter` for any of that: it pushes and opens a merge request on sight, which this project gates behind an explicit ask. See *Shared agents from TheJedis* below.
 
 The other agents this project ships (`go-backend`, `guardrails-checker`, `kube-workspace-ops`, `penetration-tester`) apply per their own descriptions.
 
@@ -308,7 +308,12 @@ pollen through mise, held to the checksums in `mise.lock`. Without mise, or
 offline, the session starts anyway and says in one line that they were not
 deployed, or not refreshed if an earlier session left a copy.
 
-They are **deliberately not committed here**: `pollen.yaml` is the lock, and
+That hook is why `.claude/settings.json` is committed. Keep your own settings in
+`.claude/settings.local.json`, which stays ignored. A personal `settings.json`
+from before the hook has to move there **before** you pull the hook: git
+overwrites an ignored file without a word, and it cannot be recovered.
+
+The agents and the skill are **deliberately not committed here**: `pollen.yaml` is the lock, and
 nothing in this project depends on them. The same by hand:
 
 ```sh
@@ -320,12 +325,10 @@ mise run pollen:outdated  # a newer TheJedis release?
 Avoid a bare `mise install` — `mise.toml` says why, and what the lockfile does
 and does not protect.
 
-Because the deployed files are gitignored, **git never shows a change of
-agents.** If someone bumps the pin in `pollen.yaml`, `git pull` changes nothing
-on disk and `git status` stays clean until the next session starts or you run
+The deployed files are gitignored, so **git never shows a change of agents**: a
+new pin in `pollen.yaml` reaches your disk at the next session start or
 `pollen:update`. `pollen:check` says whether your copy is stale;
-`pollen:outdated` does not, because it compares the pin against TheJedis
-release tags rather than against your disk.
+`pollen:outdated` only compares the pin with TheJedis release tags.
 
 Three things matter.
 
