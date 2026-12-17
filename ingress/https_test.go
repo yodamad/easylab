@@ -87,3 +87,26 @@ func TestWildcardOf(t *testing.T) {
 		})
 	}
 }
+
+func TestDNSCredentialSecretName(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		configured string
+		provider   string
+		want       string
+	}{
+		{name: "default for ovh", configured: "", provider: "ovh", want: "dns-credentials-ovh"},
+		{name: "default for azure", configured: "", provider: "azure", want: "dns-credentials-azure"},
+		{name: "override wins", configured: "dns-credentials-ovh-two", provider: "ovh", want: "dns-credentials-ovh-two"},
+		{name: "no provider and no override", configured: "", provider: "", want: "dns-credentials-"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, dnsCredentialSecretName(tt.configured, tt.provider))
+		})
+	}
+}

@@ -58,6 +58,11 @@ type clusterNeighbour struct {
 	ingressClassName     string
 	dnsCredentials       map[string]string
 	usesExternalDNS      bool
+	// namespacedIssuer is true for a lab whose DNS-01 issuer is a namespaced
+	// Issuer in its own workspace namespace (utils.DNSIssuerScopeNamespace).
+	// Such a lab installed the solver webhook a joining lab can reuse, but has
+	// no ClusterIssuer: another lab cannot request certificates from it.
+	namespacedIssuer bool
 }
 
 // servesDNS01 reports whether this lab set up cert-manager's DNS-01 plumbing —
@@ -257,8 +262,9 @@ func clusterNeighbours(jobs []*Job, key, excludeJobID string) []clusterNeighbour
 			// Copied, not aliased: the snapshot outlives this lock, and a map
 			// header would leave sameDNSCredentials iterating another job's live
 			// credentials after the lock is released.
-			dnsCredentials:  maps.Clone(cfg.DNSCredentials),
-			usesExternalDNS: cfg.UseExternalDNS,
+			dnsCredentials:   maps.Clone(cfg.DNSCredentials),
+			usesExternalDNS:  cfg.UseExternalDNS,
+			namespacedIssuer: cfg.DNSIssuerScope == utils.DNSIssuerScopeNamespace,
 		}
 		job.mu.RUnlock()
 		if sameCluster {
@@ -305,13 +311,24 @@ func adoptSharedCluster(cfg *LabConfig, jobID string, neighbours []clusterNeighb
 // nil when no lab on the cluster set any up. The first match wins: the
 // ClusterIssuer, webhook and credential secret are singletons under fixed names,
 // so every lab that set them up set up the same ones.
+//
+// A lab with a ClusterIssuer is preferred over one with a namespaced Issuer:
+// both installed the same solver webhook, but only the former has an issuer a
+// joining lab without credentials of its own can request certificates from.
 func dns01Host(neighbours []clusterNeighbour) *clusterNeighbour {
+	var namespaced *clusterNeighbour
 	for i := range neighbours {
-		if neighbours[i].servesDNS01() {
+		if !neighbours[i].servesDNS01() {
+			continue
+		}
+		if !neighbours[i].namespacedIssuer {
 			return &neighbours[i]
 		}
+		if namespaced == nil {
+			namespaced = &neighbours[i]
+		}
 	}
-	return nil
+	return namespaced
 }
 
 // resolveNamespaceClash moves the lab out of a namespace another lab on the
@@ -491,6 +508,18 @@ func adoptIssuer(cfg *LabConfig, host clusterNeighbour, jobID string, issuers ob
 		cfg.ClusterIssuerName = host.clusterIssuerName
 	}
 
+	// A lab whose issuer is namespaced has no ClusterIssuer at all, and an Issuer
+	// can only sign certificates in its own namespace — so there is nothing on
+	// the cluster this lab can request certificates from.
+	if host.namespacedIssuer {
+		return []string{fmt.Sprintf(
+			"Lab %q keeps its DNS-01 issuer in its own namespace, so there is no ClusterIssuer on this "+
+				"cluster for this lab to reuse, and this lab supplied no DNS credentials of its own. Enter "+
+				"this lab's DNS credentials so it gets an issuer in its own namespace, or create ClusterIssuer "+
+				"%q on the cluster. Without one, every workspace certificate stays Pending.",
+			host.stackName, issuer)}
+	}
+
 	// The job records say a lab set this issuer up. Only the cluster says whether
 	// it is still there, and the two disagree after a lab whose rollback or
 	// destroy took the ClusterIssuer with it while leaving cert-manager, the
@@ -552,10 +581,14 @@ func ownIssuer(cfg *LabConfig, host clusterNeighbour, jobID, why, overrideDetail
 	if sharedSecretName(cfg.DNSCredentialSecretName, cfg.DNSProvider) {
 		cfg.DNSCredentialSecretName = "dns-credentials-" + cfg.DNSProvider + "-" + suffix
 	}
+	kind := "ClusterIssuer"
+	if cfg.DNSIssuerScope == utils.DNSIssuerScopeNamespace {
+		kind = "Issuer (in its own namespace)"
+	}
 	notice := fmt.Sprintf(
-		"This lab gets its own ClusterIssuer %q and credential secret %q, reusing the DNS-01 solver webhook "+
+		"This lab gets its own %s %q and credential secret %q, reusing the DNS-01 solver webhook "+
 			"lab %q installed. %s.",
-		cfg.ClusterIssuerName, cfg.DNSCredentialSecretName, host.stackName, why)
+		kind, cfg.ClusterIssuerName, cfg.DNSCredentialSecretName, host.stackName, why)
 	if overrodeExplicitChoice {
 		notice += fmt.Sprintf(" This overrides the \"Already configured\" setting: %s.", overrideDetail)
 	}

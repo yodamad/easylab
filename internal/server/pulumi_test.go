@@ -989,3 +989,39 @@ func TestSharedInfraURNs(t *testing.T) {
 		})
 	}
 }
+
+func TestGetConfigCommands_DNSIssuerScope(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		scope   string
+		wantKey bool
+	}{
+		{name: "namespace scope is emitted", scope: "namespace", wantKey: true},
+		{name: "unset scope emits no key", scope: "", wantKey: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := &LabConfig{
+				Domain:         "lab.example.com",
+				DNSProvider:    "ovh",
+				DNSZone:        "example.com",
+				DNSIssuerScope: tt.scope,
+			}
+			pe := &PulumiExecutor{}
+			got := map[string]string{}
+			for _, c := range pe.getConfigCommands(cfg) {
+				got[c.key] = c.value
+			}
+			if tt.wantKey {
+				assert.Equal(t, "namespace", got["dns:issuerScope"])
+			} else {
+				assert.NotContains(t, got, "dns:issuerScope")
+			}
+		})
+	}
+}
