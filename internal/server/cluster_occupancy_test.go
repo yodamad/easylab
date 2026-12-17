@@ -1302,3 +1302,262 @@ func TestObserveClusterIssuersWithoutLookup(t *testing.T) {
 
 	assert.False(t, h.observeClusterIssuers(context.Background(), id).known)
 }
+
+func TestNamespacedDNSIssuerScope(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		cfg  *LabConfig
+		want string
+	}{
+		{
+			name: "provider with credentials gets the namespaced scope",
+			cfg:  &LabConfig{DNSProvider: "ovh", DNSCredentials: map[string]string{"ovhAppKey": "k"}},
+			want: utils.DNSIssuerScopeNamespace,
+		},
+		{
+			name: "one non-empty value among empty ones is enough",
+			cfg:  &LabConfig{DNSProvider: "ovh", DNSCredentials: map[string]string{"ovhAppKey": "", "ovhAppSecret": "s"}},
+			want: utils.DNSIssuerScopeNamespace,
+		},
+		{name: "nil config", cfg: nil, want: ""},
+		{
+			name: "no provider",
+			cfg:  &LabConfig{DNSCredentials: map[string]string{"ovhAppKey": "k"}},
+			want: "",
+		},
+		{
+			name: "already configured reuses an existing ClusterIssuer",
+			cfg:  &LabConfig{DNSProvider: "ovh", DNSAlreadyConfigured: true, DNSCredentials: map[string]string{"ovhAppKey": "k"}},
+			want: "",
+		},
+		{name: "nil credentials", cfg: &LabConfig{DNSProvider: "ovh"}, want: ""},
+		{
+			name: "empty credentials",
+			cfg:  &LabConfig{DNSProvider: "ovh", DNSCredentials: map[string]string{}},
+			want: "",
+		},
+		{
+			name: "credentials whose values are all empty",
+			cfg:  &LabConfig{DNSProvider: "ovh", DNSCredentials: map[string]string{"ovhAppKey": "", "ovhAppSecret": ""}},
+			want: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, namespacedDNSIssuerScope(tt.cfg))
+		})
+	}
+}
+
+func TestDNS01Host_PrefersAClusterIssuer(t *testing.T) {
+	t.Parallel()
+
+	named := func(name string, namespaced bool) clusterNeighbour {
+		n := sittingLab()
+		n.stackName = name
+		n.namespacedIssuer = namespaced
+		return n
+	}
+	noDNS := clusterNeighbour{stackName: "plain"}
+
+	tests := []struct {
+		name       string
+		neighbours []clusterNeighbour
+		want       string // stack name, "" for nil
+	}{
+		{name: "none", neighbours: nil, want: ""},
+		{name: "no DNS-01 neighbour", neighbours: []clusterNeighbour{noDNS}, want: ""},
+		{
+			name:       "namespaced is the only DNS-01 neighbour",
+			neighbours: []clusterNeighbour{noDNS, named("ns", true)},
+			want:       "ns",
+		},
+		{
+			name:       "a later ClusterIssuer lab beats an earlier namespaced one",
+			neighbours: []clusterNeighbour{named("ns", true), named("cluster", false)},
+			want:       "cluster",
+		},
+		{
+			name:       "first namespaced wins among namespaced only",
+			neighbours: []clusterNeighbour{named("ns1", true), named("ns2", true)},
+			want:       "ns1",
+		},
+		{
+			name:       "first ClusterIssuer lab wins among several",
+			neighbours: []clusterNeighbour{named("c1", false), named("c2", false)},
+			want:       "c1",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := dns01Host(tt.neighbours)
+			if tt.want == "" {
+				assert.Nil(t, got)
+				return
+			}
+			require.NotNil(t, got)
+			assert.Equal(t, tt.want, got.stackName)
+		})
+	}
+}
+
+func TestAdoptSharedClusterNamespacedHostWithoutCredentials(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		creds   map[string]string
+		issuers observedIssuers
+	}{
+		{name: "nil credentials, cluster unreadable", creds: nil, issuers: unknownIssuers()},
+		{name: "empty values, cluster unreadable", creds: map[string]string{"ovhAppKey": ""}, issuers: unknownIssuers()},
+		{name: "nil credentials, cluster has no issuer", creds: nil, issuers: issuersOnCluster()},
+		{name: "nil credentials, cluster has the issuer", creds: nil, issuers: issuersOnCluster("letsencrypt")},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			host := sittingLab()
+			host.namespacedIssuer = true
+			cfg := joiningLab()
+			cfg.DNSCredentials = tt.creds
+
+			// adoptIssuer alone: adoptSharedCluster also reports the namespace
+			// move and the ingress/cert-manager reuse, which are not under test.
+			notices := adoptIssuer(cfg, host, "job-11112222-3333-4444-5555-666677778888", tt.issuers)
+
+			require.Len(t, notices, 1, "exactly the namespaced notice about the issuer")
+			joined := strings.Join(notices, "\n")
+			assert.Contains(t, joined, "no ClusterIssuer on this cluster for this lab to reuse")
+			assert.Contains(t, joined, "in its own namespace")
+			assert.Contains(t, joined, "stays Pending")
+			assert.False(t, cfg.DNSOwnIssuer)
+		})
+	}
+}
+
+func TestOwnIssuerNoticeNamesTheIssuerKind(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		scope      string
+		wantKind   string
+		notContain string
+	}{
+		{
+			name:       "namespaced scope",
+			scope:      utils.DNSIssuerScopeNamespace,
+			wantKind:   "Issuer (in its own namespace)",
+			notContain: "own ClusterIssuer",
+		},
+		{
+			name:     "no scope",
+			scope:    "",
+			wantKind: "own ClusterIssuer",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := joiningLab()
+			cfg.DNSCredentials = map[string]string{"ovhAppKey": "different"}
+			cfg.DNSIssuerScope = tt.scope
+
+			notices := ownIssuer(cfg, sittingLab(), "job-11112222-3333-4444-5555-666677778888", "because", "detail")
+			require.Len(t, notices, 1)
+			assert.Contains(t, notices[0], tt.wantKind)
+			if tt.notContain != "" {
+				assert.NotContains(t, notices[0], tt.notContain)
+			}
+		})
+	}
+}
+
+func TestClusterNeighboursFillsNamespacedIssuer(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		scope string
+		want  bool
+	}{
+		{name: "namespace scope", scope: utils.DNSIssuerScopeNamespace, want: true},
+		{name: "no scope", scope: "", want: false},
+		{name: "unknown scope value", scope: "cluster", want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			jobs := []*Job{{
+				ID:     "other",
+				Status: JobStatusCompleted,
+				Config: &LabConfig{
+					UseExistingCluster: true,
+					ClusterProfile:     "shared",
+					DNSIssuerScope:     tt.scope,
+				},
+			}}
+			got := clusterNeighbours(jobs, "profile:shared", "self")
+			require.Len(t, got, 1)
+			assert.Equal(t, tt.want, got[0].namespacedIssuer)
+		})
+	}
+}
+
+// The scope is fixed at creation. Re-deriving it from the edit form would swap a
+// lab's ClusterIssuer for a namespaced Issuer, deleting the one other labs use.
+func TestHandler_RetryJobWithConfig_KeepsDNSIssuerScope(t *testing.T) {
+	tests := []struct {
+		name  string
+		scope string
+	}{
+		{name: "namespaced lab stays namespaced", scope: utils.DNSIssuerScopeNamespace},
+		{name: "ClusterIssuer lab stays on its ClusterIssuer", scope: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			jm := NewJobManager("")
+			id := jm.CreateJob(&LabConfig{
+				StackName:          "two",
+				UseExistingCluster: true,
+				ExternalKubeconfig: "orig-kubeconfig",
+				Domain:             "two.example.com",
+				DNSProvider:        "ovh",
+				DNSZone:            "example.com",
+				DNSCredentials:     map[string]string{"ovhAppKey": "key-for-two"},
+				DNSIssuerScope:     tt.scope,
+			})
+			require.NoError(t, jm.UpdateJobStatus(id, JobStatusFailed))
+
+			h := NewHandler(jm, &PulumiExecutor{}, NewCredentialsManager(), nil, nil, nil)
+			w := httptest.NewRecorder()
+			h.RetryJobWithConfig(w, retryWithConfigRequest(id, url.Values{
+				"use_existing_cluster": {"true"},
+				"domain":               {"two.example.com"},
+				"dns_provider":         {"ovh"},
+				"dns_zone":             {"example.com"},
+			}))
+			assert.NotContains(t, w.Body.String(), "error-message")
+
+			job, ok := jm.GetJob(id)
+			require.True(t, ok)
+			job.mu.RLock()
+			defer job.mu.RUnlock()
+			assert.Equal(t, tt.scope, job.Config.DNSIssuerScope)
+		})
+	}
+}

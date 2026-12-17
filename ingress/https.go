@@ -189,6 +189,21 @@ func SetupHTTPS(
 	// install — not the solver spec, which carries the credentials — is skipped.
 	skipClusterIssuer := utils.DNSConfigOptional(ctx, utils.DNSAlreadyConfigured) == "true" && dnsProviderName != ""
 	ownIssuer := !skipClusterIssuer && utils.DNSConfigOptional(ctx, utils.DNSOwnIssuer) == "true" && dnsProviderName != ""
+	// nsScoped puts this lab's issuer, its DNS credential secret and (for OVH) the
+	// webhook's read grant on that secret in the lab's own workspace namespace,
+	// as a namespaced Issuer rather than a ClusterIssuer. That is what lets each
+	// lab carry its own DNS credentials and zone, and take all of it with it on
+	// destroy. The solver webhook itself stays cluster-wide and is installed, or
+	// skipped, exactly as above. Only labs created with the scope set take this
+	// path: a stack without the key keeps the ClusterIssuer objects it has.
+	nsScoped := !skipClusterIssuer && dnsProviderName != "" &&
+		utils.DNSConfigOptional(ctx, utils.DNSIssuerScope) == utils.DNSIssuerScopeNamespace
+	if nsScoped && workspaceNs == nil {
+		return nil, pulumi.StringOutput{}, fmt.Errorf("a namespaced DNS-01 issuer needs the workspace namespace to be managed by this lab")
+	}
+	// issuerDeps are what the issuer waits on beyond certDeps: the namespaced
+	// secret and RBAC it reads, and the namespace they live in.
+	var issuerDeps []pulumi.Resource
 	// Declared here (rather than inside the DNS-01 block below) so the second
 	// dnsProviderName != "" block further down — which wires up ExternalDNS — can
 	// also see it.
@@ -208,7 +223,13 @@ func SetupHTTPS(
 
 		if !skipClusterIssuer {
 			// Store DNS credentials in a Kubernetes Secret for cert-manager webhook
-			credSecret, secretErr := createDNSCredentialSecret(ctx, k8sProvider, certManagerNsName, dnsProviderName, dnsProvider)
+			var credSecret string
+			var secretErr error
+			if nsScoped {
+				credSecret, issuerDeps, secretErr = createWorkspaceDNSCredentials(ctx, k8sProvider, workspaceNs, dnsProviderName, dnsProvider)
+			} else {
+				credSecret, secretErr = createDNSCredentialSecret(ctx, k8sProvider, certManagerNsName, dnsProviderName, dnsProvider)
+			}
 			if secretErr != nil {
 				return nil, pulumi.StringOutput{}, secretErr
 			}
@@ -281,15 +302,31 @@ func SetupHTTPS(
 	// created by an earlier lab sharing this cert-manager under this same name.
 	// createWildcardCertificate and per-workspace ingresses (handler.go) reference
 	// it by clusterIssuerName either way, so nothing else needs to change.
+	//
+	// A namespace-scoped lab gets a namespaced Issuer of the same name instead,
+	// under its own resource name so it never matches the ClusterIssuer URN that
+	// a destroy on a shared cluster leaves standing.
 	var issuer *apiextensions.CustomResource
+	issuerKind := clusterIssuerKind
+	if nsScoped {
+		issuerKind = namespacedIssuerKind
+	}
 	if !skipClusterIssuer {
+		issuerResourceName := "letsencrypt-prod-issuer"
+		issuerMeta := &metav1.ObjectMetaArgs{
+			Name: pulumi.String(clusterIssuerName),
+		}
+		deps := certDeps
+		if nsScoped {
+			issuerResourceName = "workspace-acme-issuer"
+			issuerMeta.Namespace = pulumi.String(workspaceNamespace(ctx))
+			deps = append(append(make([]pulumi.Resource, 0, len(certDeps)+len(issuerDeps)), certDeps...), issuerDeps...)
+		}
 		var issuerErr error
-		issuer, issuerErr = apiextensions.NewCustomResource(ctx, "letsencrypt-prod-issuer", &apiextensions.CustomResourceArgs{
+		issuer, issuerErr = apiextensions.NewCustomResource(ctx, issuerResourceName, &apiextensions.CustomResourceArgs{
 			ApiVersion: pulumi.String("cert-manager.io/v1"),
-			Kind:       pulumi.String("ClusterIssuer"),
-			Metadata: &metav1.ObjectMetaArgs{
-				Name: pulumi.String(clusterIssuerName),
-			},
+			Kind:       pulumi.String(issuerKind),
+			Metadata:   issuerMeta,
 			OtherFields: map[string]any{
 				"spec": map[string]any{
 					"acme": map[string]any{
@@ -302,9 +339,9 @@ func SetupHTTPS(
 					},
 				},
 			},
-		}, pulumi.Provider(k8sProvider), pulumi.DependsOn(certDeps))
+		}, pulumi.Provider(k8sProvider), pulumi.DependsOn(deps))
 		if issuerErr != nil {
-			return nil, pulumi.StringOutput{}, fmt.Errorf("failed to create ClusterIssuer: %w", issuerErr)
+			return nil, pulumi.StringOutput{}, fmt.Errorf("failed to create %s: %w", issuerKind, issuerErr)
 		}
 	}
 
@@ -331,7 +368,7 @@ func SetupHTTPS(
 		if workspaceNs != nil {
 			wildcardDeps = append(wildcardDeps, workspaceNs)
 		}
-		if certErr := createWildcardCertificate(ctx, k8sProvider, workspaceNamespace(ctx), domain, clusterIssuerName, wildcardDeps); certErr != nil {
+		if certErr := createWildcardCertificate(ctx, k8sProvider, workspaceNamespace(ctx), domain, clusterIssuerName, issuerKind, wildcardDeps); certErr != nil {
 			return nil, pulumi.StringOutput{}, certErr
 		}
 
@@ -365,6 +402,12 @@ func nodeSelectorMap(selector map[string]string) pulumi.StringMap {
 	}
 	return m
 }
+
+// cert-manager issuer kinds a lab's certificate can be requested from.
+const (
+	clusterIssuerKind    = "ClusterIssuer"
+	namespacedIssuerKind = "Issuer"
+)
 
 // WildcardTLSSecretName is the secret the wildcard certificate is written to, in
 // the workspace namespace. The server hands the same name to workspace ingresses
@@ -406,6 +449,7 @@ func createWildcardCertificate(
 	nsName string,
 	domain string,
 	clusterIssuerName string,
+	issuerKind string,
 	deps []pulumi.Resource,
 ) error {
 	_, err := apiextensions.NewCustomResource(ctx, "workspace-wildcard-certificate", &apiextensions.CustomResourceArgs{
@@ -421,7 +465,7 @@ func createWildcardCertificate(
 				"dnsNames":   []any{domain, wildcardOf(domain)},
 				"issuerRef": map[string]any{
 					"name":  clusterIssuerName,
-					"kind":  "ClusterIssuer",
+					"kind":  issuerKind,
 					"group": "cert-manager.io",
 				},
 			},
@@ -525,10 +569,36 @@ func createDNSCredentialSecret(
 	providerName string,
 	dnsProvider dnsregistry.Provider,
 ) (string, error) {
-	secretName := utils.DNSConfigOptional(ctx, utils.DNSCredentialSecretName)
-	if secretName == "" {
-		secretName = "dns-credentials-" + providerName
+	secretName := dnsCredentialSecretName(utils.DNSConfigOptional(ctx, utils.DNSCredentialSecretName), providerName)
+	secretData := dnsCredentialSecretData(ctx, providerName, dnsProvider)
+
+	_, err := k8score.NewSecret(ctx, "dns-credentials-secret", &k8score.SecretArgs{
+		Metadata: &metav1.ObjectMetaArgs{
+			Name:      pulumi.String(secretName),
+			Namespace: pulumi.String(nsName),
+		},
+		StringData: secretData,
+	}, pulumi.Provider(k8sProvider))
+	if err != nil {
+		return "", fmt.Errorf("failed to create DNS credential secret: %w", err)
 	}
+
+	return secretName, nil
+}
+
+// dnsCredentialSecretName is the name of a lab's DNS credential Secret: the
+// configured override when there is one, otherwise the provider-wide default.
+func dnsCredentialSecretName(configured, providerName string) string {
+	if configured != "" {
+		return configured
+	}
+	return "dns-credentials-" + providerName
+}
+
+// dnsCredentialSecretData builds the contents of a DNS credential Secret: every
+// credential field of the provider, plus the keys its cert-manager solver
+// expects them under.
+func dnsCredentialSecretData(ctx *pulumi.Context, providerName string, dnsProvider dnsregistry.Provider) pulumi.StringMap {
 	secretData := pulumi.StringMap{}
 
 	for _, f := range dnsProvider.GetCredentialFields() {
@@ -556,16 +626,95 @@ func createDNSCredentialSecret(
 		}
 	}
 
-	_, err := k8score.NewSecret(ctx, "dns-credentials-secret", &k8score.SecretArgs{
+	return secretData
+}
+
+// ovhWebhookServiceAccount and ovhWebhookNamespace identify the
+// cert-manager-webhook-ovh ServiceAccount, which reads the DNS credentials when
+// it answers a challenge.
+const (
+	ovhWebhookServiceAccount = "cert-manager-webhook-ovh"
+	ovhWebhookNamespace      = "cert-manager-webhook-ovh"
+)
+
+// createWorkspaceDNSCredentials creates a namespace-scoped lab's DNS credential
+// Secret in its workspace namespace and, for OVH, the Role and RoleBinding that
+// let the solver webhook read that one secret. For a namespaced Issuer,
+// cert-manager hands the webhook the Issuer's own namespace to read credentials
+// from, so the grant has to live there; cert-manager's native Azure solver reads
+// it with cert-manager's own permissions and needs none.
+//
+// Every resource here has its own resource name, distinct from the cert-manager
+// namespace ones, so none of them is ever excluded from a destroy: they all go
+// with the lab. It returns the secret name and the resources the Issuer must
+// wait on.
+func createWorkspaceDNSCredentials(
+	ctx *pulumi.Context,
+	k8sProvider *k8s.Provider,
+	workspaceNs *k8score.Namespace,
+	providerName string,
+	dnsProvider dnsregistry.Provider,
+) (string, []pulumi.Resource, error) {
+	nsName := workspaceNamespace(ctx)
+	secretName := dnsCredentialSecretName(utils.DNSConfigOptional(ctx, utils.DNSCredentialSecretName), providerName)
+	nsDeps := []pulumi.Resource{workspaceNs}
+
+	secret, err := k8score.NewSecret(ctx, "workspace-dns-credentials-secret", &k8score.SecretArgs{
 		Metadata: &metav1.ObjectMetaArgs{
 			Name:      pulumi.String(secretName),
 			Namespace: pulumi.String(nsName),
 		},
-		StringData: secretData,
-	}, pulumi.Provider(k8sProvider))
+		StringData: dnsCredentialSecretData(ctx, providerName, dnsProvider),
+	}, pulumi.Provider(k8sProvider), pulumi.DependsOn(nsDeps))
 	if err != nil {
-		return "", fmt.Errorf("failed to create DNS credential secret: %w", err)
+		return "", nil, fmt.Errorf("failed to create workspace DNS credential secret: %w", err)
+	}
+	deps := []pulumi.Resource{workspaceNs, secret}
+
+	if providerName != "ovh" {
+		return secretName, deps, nil
 	}
 
-	return secretName, nil
+	const grantName = "easylab-dns-webhook-secret-reader"
+	role, err := rbacv1.NewRole(ctx, "workspace-dns-webhook-secret-reader", &rbacv1.RoleArgs{
+		Metadata: &metav1.ObjectMetaArgs{
+			Name:      pulumi.String(grantName),
+			Namespace: pulumi.String(nsName),
+		},
+		Rules: rbacv1.PolicyRuleArray{
+			&rbacv1.PolicyRuleArgs{
+				ApiGroups:     pulumi.StringArray{pulumi.String("")},
+				Resources:     pulumi.StringArray{pulumi.String("secrets")},
+				ResourceNames: pulumi.StringArray{pulumi.String(secretName)},
+				Verbs:         pulumi.StringArray{pulumi.String("get")},
+			},
+		},
+	}, pulumi.Provider(k8sProvider), pulumi.DependsOn(nsDeps))
+	if err != nil {
+		return "", nil, fmt.Errorf("failed to create workspace webhook RBAC role: %w", err)
+	}
+
+	binding, err := rbacv1.NewRoleBinding(ctx, "workspace-dns-webhook-secret-reader", &rbacv1.RoleBindingArgs{
+		Metadata: &metav1.ObjectMetaArgs{
+			Name:      pulumi.String(grantName),
+			Namespace: pulumi.String(nsName),
+		},
+		RoleRef: &rbacv1.RoleRefArgs{
+			ApiGroup: pulumi.String("rbac.authorization.k8s.io"),
+			Kind:     pulumi.String("Role"),
+			Name:     pulumi.String(grantName),
+		},
+		Subjects: rbacv1.SubjectArray{
+			&rbacv1.SubjectArgs{
+				Kind:      pulumi.String("ServiceAccount"),
+				Name:      pulumi.String(ovhWebhookServiceAccount),
+				Namespace: pulumi.String(ovhWebhookNamespace),
+			},
+		},
+	}, pulumi.Provider(k8sProvider), pulumi.DependsOn([]pulumi.Resource{workspaceNs, role}))
+	if err != nil {
+		return "", nil, fmt.Errorf("failed to create workspace webhook RBAC role binding: %w", err)
+	}
+
+	return secretName, append(deps, role, binding), nil
 }

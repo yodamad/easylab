@@ -1647,6 +1647,9 @@ func (pe *PulumiExecutor) getConfigCommands(config *LabConfig) []configCommand {
 		if config.DNSCredentialSecretName != "" {
 			commands = append(commands, configCommand{"dns:credentialSecretName", config.DNSCredentialSecretName, false})
 		}
+		if config.DNSIssuerScope != "" {
+			commands = append(commands, configCommand{"dns:issuerScope", config.DNSIssuerScope, false})
+		}
 		if dnsP, _ := dnsregistry.Get(config.DNSProvider); dnsP != nil {
 			for _, f := range dnsP.GetCredentialFields() {
 				val := config.DNSCredentials[f.Name]

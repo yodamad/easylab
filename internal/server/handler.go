@@ -1038,6 +1038,30 @@ func (h *Handler) createLabConfigFromForm(r *http.Request, providerCreds Provide
 	return config
 }
 
+// namespacedDNSIssuerScope returns the DNS issuer scope a newly created lab is
+// deployed with: utils.DNSIssuerScopeNamespace when the admin picked "Set it up
+// for me" with a DNS provider and supplied credentials, so the lab's DNS-01
+// Issuer and credential Secret live in its own workspace namespace and another
+// lab can use a different DNS account or zone. Empty otherwise, which keeps the
+// ClusterIssuer behaviour:
+//
+//   - "Already configured" reuses an existing ClusterIssuer by name;
+//   - without credentials there is nothing to build an issuer from, and a lab
+//     joining a shared cluster that way reuses the sitting lab's ClusterIssuer
+//     (see adoptIssuer).
+//
+// Only ever called at creation: an existing lab keeps the scope it was deployed
+// with, since changing it replaces the issuer under the lab's certificate.
+func namespacedDNSIssuerScope(cfg *LabConfig) string {
+	if cfg == nil || cfg.DNSProvider == "" || cfg.DNSAlreadyConfigured {
+		return ""
+	}
+	if len(cfg.DNSCredentials) == 0 || allValuesEmpty(cfg.DNSCredentials) {
+		return ""
+	}
+	return utils.DNSIssuerScopeNamespace
+}
+
 // validateDNSConfig rejects a DNS-provider selection that cannot produce a valid
 // A record: a missing zone, or a domain that does not sit inside the zone. Without
 // this check the empty/mismatched zone only surfaces as an OVH 404 deep inside
@@ -1384,6 +1408,10 @@ func (h *Handler) processLabRequest(w http.ResponseWriter, r *http.Request, isDr
 		h.renderHTMLError(w, "DNS Profile Error", dnsProfileErrorMessage(err), `<a href="/admin/dns" class="btn btn-primary">Open DNS profiles</a>`)
 		return
 	}
+
+	// Decided once, here at creation and never from the edit form: see
+	// namespacedDNSIssuerScope.
+	initialConfig.DNSIssuerScope = namespacedDNSIssuerScope(initialConfig)
 
 	// A DNS-provider selection with no (or a mismatched) zone can only fail deep
 	// inside pulumi up, after minutes of provisioning. Reject it here, before any
@@ -5739,6 +5767,11 @@ func (h *Handler) RetryJobWithConfig(w http.ResponseWriter, r *http.Request) {
 	// one, and on destroy leave its own credentials behind on the cluster.
 	editedConfig.DNSOwnIssuer = originalConfig.DNSOwnIssuer
 	editedConfig.DNSCredentialSecretName = originalConfig.DNSCredentialSecretName
+	// Same for the issuer scope: it is fixed at creation. Re-deriving it from the
+	// edit form would switch a ClusterIssuer lab over to a namespaced Issuer and
+	// delete the ClusterIssuer other labs on the cluster may still request
+	// certificates from — or the reverse, stranding the lab's own Issuer.
+	editedConfig.DNSIssuerScope = originalConfig.DNSIssuerScope
 
 	// A DNS-provider selection with no (or a mismatched) zone can only fail deep
 	// inside pulumi up, after minutes of provisioning. Reject it here.

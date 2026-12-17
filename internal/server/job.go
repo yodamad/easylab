@@ -608,6 +608,13 @@ type LabConfig struct {
 	// alongside DNSOwnIssuer. Empty means the shared, provider-wide default,
 	// which is what every lab predating per-lab issuers uses.
 	DNSCredentialSecretName string `json:"dns_credential_secret_name,omitempty"`
+
+	// DNSIssuerScope is utils.DNSIssuerScopeNamespace for a lab whose DNS-01
+	// Issuer, credential Secret and webhook grant live in its own workspace
+	// namespace. Set once, at creation, for labs that picked "Set it up for me";
+	// never derived from the edit form, because switching an existing lab over
+	// would delete the ClusterIssuer other labs may request certificates from.
+	DNSIssuerScope string `json:"dns_issuer_scope,omitempty"`
 }
 
 // GetWorkspaceTemplates returns the lab's workspace templates. When none are

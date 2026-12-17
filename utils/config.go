@@ -163,6 +163,21 @@ const DNSOwnIssuer = "ownIssuer"
 // default ("dns-credentials-<provider>"), which is what every lab created before
 // DNSOwnIssuer existed uses — so leaving it unset keeps those labs byte-identical.
 const DNSCredentialSecretName = "credentialSecretName"
+
+// DNSIssuerScope set to "namespace" makes the lab's DNS-01 issuer a namespaced
+// cert-manager Issuer living in the lab's own workspace namespace, alongside its
+// DNS credential Secret (and, for OVH, the Role letting the solver webhook read
+// it), instead of a ClusterIssuer and a Secret in the cert-manager namespace.
+// Each lab then owns its DNS-01 setup outright: its own credentials and zone,
+// removed with the lab on destroy.
+//
+// Set only for labs created with "Set it up for me" once this existed. Absent
+// means the ClusterIssuer behaviour every earlier lab was deployed with, so
+// leaving it unset keeps those stacks byte-identical.
+const DNSIssuerScope = "issuerScope"
+
+// DNSIssuerScopeNamespace is the DNSIssuerScope value selecting a namespaced Issuer.
+const DNSIssuerScopeNamespace = "namespace"
 const DNSOvhAppKey = "ovhAppKey"
 const DNSOvhAppSecret = "ovhAppSecret"
 const DNSOvhConsumerKey = "ovhConsumerKey"
