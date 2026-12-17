@@ -36,10 +36,10 @@ test.describe('Draft templates: the create-lab wizard', () => {
     await expect(page.locator('#templates-form-mode')).toBeVisible();
   });
 
-  test('offers the draft option, unchecked, so a new template is published by default', async ({ page }) => {
+  test('offers the draft option, checked, so a new template is not published by default', async ({ page }) => {
     const draft = page.locator('#templates-form-mode [name="template_0_draft"]');
     await expect(draft).toHaveCount(1);
-    await expect(draft).not.toBeChecked();
+    await expect(draft).toBeChecked();
     await expect(draft).toHaveValue('true');
   });
 
@@ -47,13 +47,23 @@ test.describe('Draft templates: the create-lab wizard', () => {
     const summary = page.locator('#templates-form-mode .ws-summary-lines');
     const draftLine = summary.locator('li', { hasText: 'no student sees this template' });
 
-    await expect(draftLine).toHaveCount(0);
-
-    await page.locator('#templates-form-mode [name="template_0_draft"]').check();
     await expect(draftLine).toHaveCount(1);
 
     await page.locator('#templates-form-mode [name="template_0_draft"]').uncheck();
     await expect(draftLine).toHaveCount(0);
+
+    await page.locator('#templates-form-mode [name="template_0_draft"]').check();
+    await expect(draftLine).toHaveCount(1);
+  });
+
+  test('a starting-point preset keeps the template a draft', async ({ page }) => {
+    await page.locator('.ws-preset[data-preset-id="workshop-database"]').click();
+    await expect(page.locator('#templates-form-mode [name="template_0_draft"]')).toBeChecked();
+  });
+
+  test('a template added after the first starts as a draft too', async ({ page }) => {
+    await page.locator('#btn-add-template').click();
+    await expect(page.locator('#templates-form-mode [name="template_1_draft"]')).toBeChecked();
   });
 
   test('the draft choice survives a switch to the YAML editor', async ({ page }) => {

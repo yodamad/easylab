@@ -373,7 +373,8 @@ var TemplateEditor = (function () {
     // template rather than merging into whatever was there before.
     function clearRow(row) {
         row.querySelectorAll('[data-field]').forEach(function (node) {
-            if (node.type === 'checkbox') node.checked = false;
+            // A new template starts as a draft, so "defaults" for that box is ticked.
+            if (node.type === 'checkbox') node.checked = node.getAttribute('data-field') === 'draft';
             else if (node.type === 'radio') node.checked = node.value === '';
             else node.value = '';
         });
@@ -467,7 +468,9 @@ var TemplateEditor = (function () {
         var filled = false;
         row.querySelectorAll('[data-field]').forEach(function (node) {
             if (filled) return;
-            if (node.type === 'checkbox') filled = node.checked;
+            // Draft is ticked by default, so only unticking it counts as editing.
+            if (node.getAttribute('data-field') === 'draft') filled = !node.checked;
+            else if (node.type === 'checkbox') filled = node.checked;
             else if (node.type === 'radio') filled = node.checked && node.value !== '';
             else if (node.getAttribute('data-field') !== 'name') filled = node.value.trim() !== '';
         });
