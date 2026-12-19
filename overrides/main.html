@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{#
+  Audience measurement: umami, self-hosted, page views only, no cookies.
+  Same mechanism as the fun_with/fun-with-me site. Settings live in
+  zensical.toml under [project.extra]; docs/privacy.md describes what is
+  recorded and has to move with any change here.
+
+  - The script comes from the public collector host (tethys), not the
+    dashboard host: see zensical.toml.
+  - An empty website ID (or host) emits nothing, so the site builds and runs
+    unchanged until the ID is filled in.
+  - `data-host-url` is absent on purpose: umami derives the collection endpoint
+    from the script's own host, so /script.js posts to /api/send on tethys.
+  - `data-domains` comes from `umami_domains` rather than site_url, which this
+    site does not set. Without it a local preview would be counted too.
+  - `trim("/")` because the Ingress matches /script.js Exact: `//script.js`
+    would 404. Zensical's templates are MiniJinja, so the Python string methods
+    the fun-with-me template uses (`rstrip`, `split`) are not available.
+  - Values are trimmed, so a whitespace-only setting counts as empty, and
+    escaped: Zensical does not auto-escape here, and one stray quote in
+    zensical.toml would otherwise break the <head> of every page silently.
+  - `data-exclude-hash` is what keeps this "page views only". The theme's
+    navigation.tracking (and linked tabs, code-line selection) rewrite the URL
+    hash through history.replaceState as a reader scrolls or clicks, and the
+    tracker hooks that and sends a page view whenever the URL changes. Without
+    this attribute it would record which sections were read. Moving between
+    pages still counts, since the path changes.
+  - With navigation.instant, page changes go through history.pushState, which
+    the umami tracker hooks, so they are counted as page views too.
+  - `super()` keeps whatever the theme already puts in this block.
+#}
+{% block analytics %}
+  {{ super() }}
+  {% if (config.extra.umami_host | trim) and (config.extra.umami_website_id | trim) %}
+    <script
+      defer
+      src="{{ config.extra.umami_host | trim | trim("/") | e }}/script.js"
+      data-website-id="{{ config.extra.umami_website_id | trim | e }}"
+      data-exclude-hash="true"
+      {% if config.extra.umami_domains | trim %}data-domains="{{ config.extra.umami_domains | trim | e }}"{% endif %}
+    ></script>
+  {% endif %}
+{% endblock %}
