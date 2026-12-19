@@ -10,7 +10,7 @@ site_author = "@yodamad"
 #site_url = "https://www.example.com/"
 # Read more: https://zensical.org/docs/setup/basics/#copyright
 copyright = """
-Copyright &copy; 2026 @yodamad
+Copyright &copy; 2026 @yodamad &middot; <a href="/privacy/">Privacy</a>
 """
 
 # Zensical supports both implicit navigation and explicitly defined navigation.
@@ -56,7 +56,7 @@ nav = [
 #variant = "classic"
 # Read more:
 # - https://zensical.org/docs/customization/#extending-the-theme
-#custom_dir = "overrides"
+custom_dir = "overrides"
 
 # Read more:
 # - https://zensical.org/docs/setup/logo-and-icons/#favicon
@@ -270,6 +270,20 @@ toggle.name = "Switch to light mode"
 # ----------------------------------------------------------------------------
 # The "extra" section contains miscellaneous settings.
 # ----------------------------------------------------------------------------
+[project.extra]
+# Audience measurement: self-hosted Umami, read by overrides/main.html. Page
+# views only, no cookies. See docs/privacy.md, which has to stay in step.
+#
+# The script MUST be served from this public collector host, not from the
+# dashboard host that Umami's "Tracking code" panel puts in its snippet:
+# visitors cannot reach the dashboard, so the tag would silently do nothing.
+umami_host = "https://tethys.yodamad.fr"
+# The Umami website ID of the EasyLab docs site. Empty = no script tag is
+# emitted at all, so nothing is sent until it is filled in.
+umami_website_id = "b1b021d0-42f0-434c-af8c-e200d6f7678d"
+# Only these hostnames are counted, so a local `zensical serve` is ignored.
+umami_domains = "docs.easylab.yodamad.fr"
+
 [[project.extra.social]]
 icon = "fontawesome/brands/gitlab"
 link = "https://gitlab.com/yodamad-workshops/easylab"
